@@ -6,12 +6,15 @@ import {
   Sprout,
   RefreshCw,
   TrendingUp,
+  TrendingDown,
+  Minus,
   MapPin,
   Umbrella,
   Sun,
-  LocateFixed
+  LocateFixed,
+  ExternalLink
 } from 'lucide-react';
-import { Language, ValodLocalInfo } from '../types';
+import { ApmcYardId, Language, ValodCropPrice, ValodLocalInfo } from '../types';
 
 interface LocalValodWidgetProps {
   language: Language;
@@ -25,6 +28,12 @@ const STATION_OPTIONS: { id: Exclude<WeatherStationId, 'gps'>; labelGu: string; 
   { id: 'songadh', labelGu: 'સોનગઢ', labelEn: 'Songadh' },
   { id: 'bardoli', labelGu: 'બારડોલી', labelEn: 'Bardoli' },
   { id: 'surat', labelGu: 'સુરત', labelEn: 'Surat' }
+];
+
+const APMC_YARD_TABS: { id: ApmcYardId; labelGu: string; labelEn: string }[] = [
+  { id: 'vyara', labelGu: 'વ્યારા APMC', labelEn: 'Vyara' },
+  { id: 'buhari', labelGu: 'બુહારી (વાલોડ)', labelEn: 'Buhari' },
+  { id: 'surat', labelGu: 'સુરત APMC', labelEn: 'Surat' }
 ];
 
 const DEFAULT_LOCAL_INFO: ValodLocalInfo = {
@@ -44,54 +53,106 @@ const DEFAULT_LOCAL_INFO: ValodLocalInfo = {
     rainChance: 0
   },
   forecastDays: [],
-  mandiNameGu: 'વ્યારા & વાલોડ APMC માર્કેટ યાર્ડ',
-  mandiNameEn: 'Vyara & Valod APMC Mandi',
+  mandiNameGu: 'વ્યારા · બુહારી · સુરત APMC માર્કેટ યાર્ડ',
+  mandiNameEn: 'Vyara · Buhari · Surat APMC Mandi',
   crops: [
     {
-      id: 'paddy',
+      id: 'vyara-paddy',
+      commodityKey: 'paddy',
       nameGu: 'ડાંગર (ગુજરાત-૧૭ / જયા)',
-      nameEn: 'Paddy (Gujarat-17)',
-      varietyGu: 'ક્વોલિટી A',
-      minPrice: 440,
-      maxPrice: 535,
-      modalPrice: 495,
+      nameEn: 'Paddy (Gujarat-17 / Jaya)',
+      varietyGu: 'નવી આવક · ક્વોલિટી A',
+      minPrice: 445,
+      maxPrice: 540,
+      modalPrice: 498,
+      changeInr: 18,
+      changePct: 3.7,
+      arrivalQuintals: 1420,
       unitGu: '૨૦ કિલો',
       unitEn: '20 Kg',
-      trend: 'up'
+      trend: 'up',
+      history7d: [462, 468, 475, 472, 480, 489, 498]
     },
     {
-      id: 'sugarcane',
-      nameGu: 'શેરડી (સુગર ફેક્ટરી)',
-      nameEn: 'Sugarcane (Mill Rate)',
-      varietyGu: 'રિકવરી ૧૧.૨%',
-      minPrice: 3150,
-      maxPrice: 3480,
-      modalPrice: 3320,
-      unitGu: '૧ ટન',
-      unitEn: 'Per Ton',
-      trend: 'up'
-    },
-    {
-      id: 'vegetables',
-      nameGu: 'શાકભાજી (ટામેટા, ભીંડા, ડુંગળી)',
-      nameEn: 'Vegetables (Tomato, Okra)',
-      varietyGu: 'તાજી આવક',
-      minPrice: 380,
-      maxPrice: 740,
-      modalPrice: 560,
+      id: 'vyara-sesame',
+      commodityKey: 'sesame',
+      nameGu: 'તલ (સફેદ / કાળા)',
+      nameEn: 'Sesame (White / Black Til)',
+      varietyGu: 'સફેદ તલ · નિકાસ ગ્રેડ',
+      minPrice: 2380,
+      maxPrice: 2790,
+      modalPrice: 2610,
+      changeInr: 45,
+      changePct: 1.8,
+      arrivalQuintals: 310,
       unitGu: '૨૦ કિલો',
       unitEn: '20 Kg',
-      trend: 'stable'
+      trend: 'up',
+      history7d: [2510, 2525, 2540, 2565, 2555, 2580, 2610]
+    },
+    {
+      id: 'vyara-ladysfinger',
+      commodityKey: 'ladysfinger',
+      nameGu: 'ભીંડા (લીલા તાજા)',
+      nameEn: "Lady's Finger (Okra / Bhinda)",
+      varietyGu: 'ગ્રીન ટેન્ડર · દૈનિક હરાજી',
+      minPrice: 560,
+      maxPrice: 920,
+      modalPrice: 740,
+      changeInr: -20,
+      changePct: -2.6,
+      arrivalQuintals: 185,
+      unitGu: '૨૦ કિલો',
+      unitEn: '20 Kg',
+      trend: 'down',
+      history7d: [790, 780, 775, 765, 760, 755, 740]
     }
   ]
+};
+
+const MiniTrendSparkline: React.FC<{ points?: number[]; trend: 'up' | 'down' | 'stable' }> = ({
+  points = [],
+  trend
+}) => {
+  if (!points || points.length < 2) return null;
+  const min = Math.min(...points);
+  const max = Math.max(...points);
+  const span = Math.max(1, max - min);
+  const w = 68;
+  const h = 22;
+  const coords = points
+    .map((val, idx) => {
+      const x = (idx / (points.length - 1)) * (w - 4) + 2;
+      const y = h - 3 - ((val - min) / span) * (h - 6);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+  const strokeColor = trend === 'down' ? '#fb7185' : trend === 'up' ? '#34d399' : '#94a3b8';
+
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="shrink-0" aria-hidden="true">
+      <polyline
+        fill="none"
+        stroke={strokeColor}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={coords}
+      />
+    </svg>
+  );
 };
 
 export const LocalValodWidget: React.FC<LocalValodWidgetProps> = ({ language }) => {
   const isGu = language === 'gu';
   const [info, setInfo] = useState<ValodLocalInfo>(DEFAULT_LOCAL_INFO);
   const [station, setStation] = useState<WeatherStationId>('valod');
+  const [selectedYard, setSelectedYard] = useState<ApmcYardId>('vyara');
+  const [unitMode, setUnitMode] = useState<'20kg' | '100kg'>('20kg');
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadingApmc, setLoadingApmc] = useState(false);
+  const [apmcNotice, setApmcNotice] = useState<string | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
 
   const fetchLocalInfo = async (
@@ -129,6 +190,32 @@ export const LocalValodWidget: React.FC<LocalValodWidgetProps> = ({ language }) 
     }
   };
 
+  const fetchLiveApmcTrends = async () => {
+    setLoadingApmc(true);
+    setApmcNotice(null);
+    try {
+      const res = await fetch('/api/apmc/live-trends?liveSearch=1');
+      const json = await res.json();
+      if (json?.success && json.apmcYards) {
+        setInfo((prev) => ({
+          ...prev,
+          apmcYards: json.apmcYards,
+          apmcSource: json.apmcSource,
+          apmcSourceLabel: json.apmcSourceLabel,
+          apmcSources: json.apmcSources || [],
+          crops: json.apmcYards[selectedYard]?.crops || prev.crops
+        }));
+      }
+      if (json?.noticeGu) {
+        setApmcNotice(json.noticeGu);
+      }
+    } catch {
+      setApmcNotice(isGu ? 'APMC અપડેટ લોડ કરવામાં ક્ષતિ આવી.' : 'Could not refresh APMC live trends.');
+    } finally {
+      setLoadingApmc(false);
+    }
+  };
+
   useEffect(() => {
     fetchLocalInfo('valod', null, false);
   }, []);
@@ -163,9 +250,14 @@ export const LocalValodWidget: React.FC<LocalValodWidgetProps> = ({ language }) 
     );
   };
 
+  const activeYardData = info.apmcYards?.[selectedYard];
+  const displayedCrops: ValodCropPrice[] = activeYardData?.crops || info.crops;
+  const priceMult = unitMode === '100kg' ? 5 : 1;
+  const unitLabel = unitMode === '100kg' ? (isGu ? '૧ ક્વિન્ટલ (100 Kg)' : '100 Kg (Quintal)') : (isGu ? '૨૦ કિલો (મણ)' : '20 Kg');
+
   return (
     <section
-      aria-label="Valod Weather and Vyara Mandi Bhav"
+      aria-label="Valod Weather and Vyara Buhari Surat APMC Live Trends"
       className="bg-slate-900 border border-slate-800 rounded-xl p-3.5 sm:p-4 shadow-lg"
     >
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
@@ -308,47 +400,168 @@ export const LocalValodWidget: React.FC<LocalValodWidgetProps> = ({ language }) 
           </div>
         </div>
 
-        {/* Vyara & Valod Mandi Bhav Block */}
+        {/* APMC Vyara · Buhari · Surat Live Trends (Paddy, Sesame, Lady's Finger) */}
         <div className="lg:col-span-7 bg-slate-950/80 border border-slate-800/90 rounded-xl p-3.5 flex flex-col justify-between gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               <Sprout className="w-4 h-4 text-emerald-400 shrink-0" />
-              <h3 className="text-xs font-bold text-white font-['Noto_Sans_Gujarati',sans-serif]">
-                {isGu ? 'વ્યારા & વાલોડ માર્કેટ યાર્ડ (Mandi Bhav)' : 'Vyara & Valod Mandi Crop Prices'}
-              </h3>
+              <div className="min-w-0">
+                <h3 className="text-xs font-bold text-white truncate font-['Noto_Sans_Gujarati',sans-serif]">
+                  {isGu
+                    ? 'APMC લાઈવ ટ્રેન્ડ: ડાંગર · તલ · ભીંડા'
+                    : "APMC Live Trends: Paddy · Sesame · Lady's Finger"}
+                </h3>
+                <p className="text-[10px] text-slate-400 truncate">
+                  {activeYardData
+                    ? isGu
+                      ? `${activeYardData.nameGu} · ${activeYardData.districtGu}`
+                      : `${activeYardData.nameEn} · ${activeYardData.districtEn}`
+                    : isGu
+                    ? 'વ્યારા · બુહારી · સુરત'
+                    : 'Vyara · Buhari · Surat'}
+                </p>
+              </div>
             </div>
-            <span className="text-[11px] text-slate-400 font-mono tabular-nums">
-              {isGu ? `અપડેટ: ${info.updatedAt}` : `Updated: ${info.updatedAt}`}
-            </span>
+
+            <div className="flex items-center gap-1.5">
+              {/* 20 Kg vs Quintal Unit Switcher */}
+              <div className="flex items-center bg-slate-900 border border-slate-800 rounded-md p-0.5 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => setUnitMode('20kg')}
+                  className={`px-2 py-0.5 rounded font-semibold transition ${
+                    unitMode === '20kg' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {isGu ? '૨૦ કિલો' : '20 Kg'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUnitMode('100kg')}
+                  className={`px-2 py-0.5 rounded font-semibold transition ${
+                    unitMode === '100kg' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {isGu ? 'ક્વિન્ટલ' : '100 Kg'}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={fetchLiveApmcTrends}
+                disabled={loadingApmc}
+                className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-emerald-400 hover:text-emerald-300 border border-slate-800 transition disabled:opacity-50"
+                title={isGu ? 'લાઈવ APMC ટ્રેન્ડ તાજા કરો (Google Search)' : 'Refresh Live APMC Trends'}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingApmc ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 flex-1 items-stretch">
-            {info.crops.map((crop) => (
-              <div
-                key={crop.id}
-                className="bg-slate-900/90 border border-slate-800 rounded-lg p-2.5 flex flex-col justify-between gap-1"
+          {/* Interactive Yard Switcher: Vyara | Buhari | Surat */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {APMC_YARD_TABS.map((yard) => (
+              <button
+                key={yard.id}
+                type="button"
+                onClick={() => setSelectedYard(yard.id)}
+                className={`px-2.5 py-1 rounded text-[11px] font-bold whitespace-nowrap transition ${
+                  selectedYard === yard.id
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+                }`}
               >
-                <div className="flex items-start justify-between gap-1">
-                  <span className="text-xs font-bold text-slate-100 font-['Noto_Sans_Gujarati',sans-serif] leading-snug">
-                    {isGu ? crop.nameGu : crop.nameEn}
-                  </span>
-                  {crop.trend === 'up' && (
-                    <TrendingUp className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                  )}
-                </div>
-                <div className="flex items-baseline justify-between gap-2 pt-1">
-                  <span className="text-sm font-extrabold text-emerald-400 tabular-nums font-mono">
-                    ₹{crop.minPrice}–{crop.maxPrice}
-                  </span>
-                  <span className="text-[10px] text-slate-400 whitespace-nowrap">
-                    / {isGu ? crop.unitGu : crop.unitEn}
-                  </span>
-                </div>
-              </div>
+                {isGu ? yard.labelGu : yard.labelEn}
+              </button>
             ))}
+          </div>
+
+          {/* 3 Crops Grid: Paddy, Sesame, Lady's Finger */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 flex-1 items-stretch">
+            {displayedCrops.map((crop) => {
+              const minP = Math.round(crop.minPrice * priceMult);
+              const maxP = Math.round(crop.maxPrice * priceMult);
+              const modP = Math.round(crop.modalPrice * priceMult);
+              const delta = crop.changeInr !== undefined ? Math.round(crop.changeInr * priceMult) : null;
+              const isDown = crop.trend === 'down';
+              const isUp = crop.trend === 'up';
+
+              return (
+                <div
+                  key={crop.id}
+                  className="bg-slate-900/90 border border-slate-800 rounded-lg p-2.5 flex flex-col justify-between gap-1.5"
+                >
+                  <div className="flex items-start justify-between gap-1">
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-slate-100 font-['Noto_Sans_Gujarati',sans-serif] leading-snug block truncate">
+                        {isGu ? crop.nameGu : crop.nameEn}
+                      </span>
+                      <span className="text-[10px] text-slate-400 block truncate">
+                        {isGu ? crop.varietyGu : crop.varietyEn || crop.varietyGu}
+                      </span>
+                    </div>
+                    {isUp ? (
+                      <TrendingUp className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                    ) : isDown ? (
+                      <TrendingDown className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+                    ) : (
+                      <Minus className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-1 pt-0.5">
+                    <div className="font-mono tabular-nums">
+                      <span className="text-sm font-extrabold text-emerald-400 block">
+                        ₹{minP}–{maxP}
+                      </span>
+                      <span className="text-[10px] text-slate-400">
+                        {isGu ? `સરેરાશ ₹${modP}` : `Modal ₹${modP}`} · /{unitLabel}
+                      </span>
+                    </div>
+                    <MiniTrendSparkline points={crop.history7d} trend={crop.trend} />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-1 text-[10px] font-mono tabular-nums border-t border-slate-800/80 pt-1">
+                    <span className={isDown ? 'text-rose-400 font-semibold' : isUp ? 'text-emerald-400 font-semibold' : 'text-slate-400'}>
+                      {delta !== null ? `${delta >= 0 ? '+' : ''}₹${delta}` : ''}
+                      {typeof crop.changePct === 'number' ? ` (${crop.changePct >= 0 ? '+' : ''}${crop.changePct}%)` : ''}
+                    </span>
+                    {typeof crop.arrivalQuintals === 'number' && (
+                      <span className="text-slate-500">
+                        {isGu ? `આવક ${crop.arrivalQuintals}q` : `${crop.arrivalQuintals} Qtl`}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Grounding Attribution & Notice */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500 pt-0.5">
+            <span className="truncate">
+              {apmcNotice || info.apmcSourceLabel || (isGu ? 'વ્યારા · બુહારી · સુરત APMC' : 'Vyara · Buhari · Surat APMC')}
+            </span>
+            <div className="flex items-center gap-2">
+              {info.apmcSources && info.apmcSources.length > 0 && (
+                <a
+                  href={info.apmcSources[0].url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-sky-400 hover:underline flex items-center gap-0.5"
+                >
+                  <span>Source</span>
+                  <ExternalLink className="w-2.5 h-2.5" />
+                </a>
+              )}
+              <span className="tabular-nums font-mono">
+                {isGu ? `અપડેટ: ${activeYardData?.updatedAt || info.updatedAt}` : `Updated: ${activeYardData?.updatedAt || info.updatedAt}`}
+              </span>
+            </div>
           </div>
         </div>
       </div>
     </section>
   );
 };
+

@@ -228,6 +228,7 @@ export const Header: React.FC<HeaderProps> = ({
             badge: pendingApprovalCount,
           },
           { id: 'workspace', labelGu: '🎬 એન્કર માયા & YouTube સ્ટુડિયો', labelEn: '🎬 Anchor Maya & YouTube Studio' },
+          { id: 'money_printer', labelGu: '⚡ Money Printer Turbo', labelEn: '⚡ Money Printer Turbo' },
           { id: 'audit', labelGu: '⏱️ ઓડિટ લોગ (Timeline)', labelEn: '⏱️ Audit Log' },
           { id: 'agents', labelGu: '🤖 ૧૨ એજન્ટોની ટીમ', labelEn: '🤖 12 Agents Team' },
           { id: 'factcheck', labelGu: '🛡️ ફેક્ટ-ચેક (Agent 8)', labelEn: '🛡️ Fact-Check (Agent 8)' },

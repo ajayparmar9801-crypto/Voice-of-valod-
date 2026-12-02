@@ -149,14 +149,13 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
   const [durationVerified, setDurationVerified] = useState(true);
   const [isDownloadingServerVideo, setIsDownloadingServerVideo] = useState(false);
 
-  // Google Identity Services & Direct YouTube Data API v3 Upload state
-  const [googleClientId, setGoogleClientId] = useState<string>(() => {
+  // Google OAuth Client ID & Keys disabled in code for external/shared users
+  const [googleClientId, setGoogleClientId] = useState<string>('');
+  useEffect(() => {
     try {
-      return localStorage.getItem(GOOGLE_CLIENT_ID_STORAGE_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
+      localStorage.removeItem(GOOGLE_CLIENT_ID_STORAGE_KEY);
+    } catch {}
+  }, []);
   const [clientIdSaved, setClientIdSaved] = useState(false);
   const [gisReady, setGisReady] = useState<boolean>(() =>
     typeof window !== 'undefined' && Boolean(window.google?.accounts?.oauth2)
@@ -326,292 +325,35 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
     setAiVideoSuccessMsg(null);
   }, [pipelineState.selectedTopic, selectedApprovedItem]);
 
-  // Preload Google Identity Services script cleanly on mount
-  const loadGoogleIdentityServices = (): Promise<void> => {
-    if (window.google?.accounts?.oauth2) {
-      setGisReady(true);
-      return Promise.resolve();
-    }
-    return new Promise((resolve, reject) => {
-      const existing = document.getElementById('google-gis-client-script') as HTMLScriptElement | null;
-      if (existing) {
-        if (window.google?.accounts?.oauth2) {
-          setGisReady(true);
-          resolve();
-          return;
-        }
-        existing.addEventListener('load', () => {
-          setGisReady(Boolean(window.google?.accounts?.oauth2));
-          resolve();
-        });
-        existing.addEventListener('error', () => {
-          reject(new Error('Failed to load Google Identity Services script.'));
-        });
-        return;
-      }
-
-      const script = document.createElement('script');
-      script.id = 'google-gis-client-script';
-      script.src = GIS_SCRIPT_URL;
-      script.async = true;
-      script.defer = true;
-      script.onload = () => {
-        setGisReady(Boolean(window.google?.accounts?.oauth2));
-        resolve();
-      };
-      script.onerror = () => {
-        reject(new Error('Failed to load Google Identity Services (https://accounts.google.com/gsi/client).'));
-      };
-      document.head.appendChild(script);
-    });
-  };
-
   useEffect(() => {
-    loadGoogleIdentityServices().catch(() => {
-      // Handled lazily when user triggers upload
-    });
+    try {
+      localStorage.removeItem(GOOGLE_CLIENT_ID_STORAGE_KEY);
+    } catch {}
+    setGisReady(false);
   }, []);
 
   const handleSaveGoogleClientId = () => {
-    const trimmed = googleClientId.trim();
-    setGoogleClientId(trimmed);
     try {
-      if (trimmed) {
-        localStorage.setItem(GOOGLE_CLIENT_ID_STORAGE_KEY, trimmed);
-      } else {
-        localStorage.removeItem(GOOGLE_CLIENT_ID_STORAGE_KEY);
-      }
+      localStorage.removeItem(GOOGLE_CLIENT_ID_STORAGE_KEY);
     } catch {}
+    setGoogleClientId('');
     setYoutubeAccessToken(null);
-    setYoutubeUploadError(null);
-    setClientIdSaved(true);
-    setTimeout(() => setClientIdSaved(false), 2500);
-  };
-
-  const requestYouTubeAccessToken = async (clientId: string): Promise<string> => {
-    await loadGoogleIdentityServices();
-    const oauth2 = window.google?.accounts?.oauth2;
-    if (!oauth2) {
-      throw new Error('Google Identity Services unavailable. Please allow Google scripts in your browser.');
-    }
-
-    return new Promise((resolve, reject) => {
-      const tokenClient = oauth2.initTokenClient({
-        client_id: clientId,
-        scope: YOUTUBE_UPLOAD_SCOPE,
-        callback: (response) => {
-          if (response.error) {
-            reject(new Error(response.error_description || response.error || 'Google OAuth error'));
-            return;
-          }
-          if (!response.access_token) {
-            reject(new Error('Google did not return an OAuth access token.'));
-            return;
-          }
-          setYoutubeAccessToken(response.access_token);
-          resolve(response.access_token);
-        },
-        error_callback: (err) => {
-          reject(new Error(err?.message || err?.type || 'Google Sign-In popup closed or blocked.'));
-        },
-      });
-
-      tokenClient.requestAccessToken({ prompt: youtubeAccessToken ? '' : 'consent' });
-    });
-  };
-
-  const uploadBlobMultipartToYouTube = (
-    videoBlob: Blob,
-    mimeType: string,
-    accessToken: string,
-    metadata: {
-      snippet: {
-        title: string;
-        description: string;
-        tags: string[];
-        categoryId: string;
-        defaultLanguage: string;
-      };
-      status: {
-        privacyStatus: 'public' | 'unlisted';
-        selfDeclaredMadeForKids: boolean;
-      };
-    }
-  ): Promise<{ id: string }> => {
-    return new Promise((resolve, reject) => {
-      const boundary = `vov_youtube_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-      const delimiter = `--${boundary}\r\n`;
-      const closeDelimiter = `\r\n--${boundary}--`;
-      const resolvedMime = mimeType.split(';')[0] || videoBlob.type || 'video/webm';
-
-      const multipartHeader =
-        delimiter +
-        'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
-        JSON.stringify(metadata) +
-        '\r\n' +
-        delimiter +
-        `Content-Type: ${resolvedMime}\r\n\r\n`;
-
-      const multipartBody = new Blob([multipartHeader, videoBlob, closeDelimiter], {
-        type: `multipart/related; boundary=${boundary}`,
-      });
-
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', YOUTUBE_MULTIPART_UPLOAD_URL, true);
-      xhr.setRequestHeader('Authorization', `Bearer ${accessToken}`);
-      xhr.setRequestHeader('Content-Type', `multipart/related; boundary=${boundary}`);
-
-      xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable) {
-          const pct = Math.min(99, Math.round((event.loaded / event.total) * 100));
-          setYoutubeUploadProgress(pct);
-        }
-      };
-
-      xhr.onload = () => {
-        let parsed: any = null;
-        try {
-          parsed = JSON.parse(xhr.responseText);
-        } catch {}
-
-        if (xhr.status >= 200 && xhr.status < 300 && parsed?.id) {
-          setYoutubeUploadProgress(100);
-          resolve({ id: parsed.id });
-        } else {
-          if (xhr.status === 401) {
-            setYoutubeAccessToken(null);
-          }
-          const apiErr =
-            parsed?.error?.message ||
-            parsed?.error_description ||
-            `YouTube API HTTP ${xhr.status}`;
-          reject(new Error(apiErr));
-        }
-      };
-
-      xhr.onerror = () => {
-        reject(new Error('Network error while uploading video to YouTube Data API v3.'));
-      };
-
-      xhr.onabort = () => {
-        reject(new Error('YouTube upload was aborted.'));
-      };
-
-      xhr.send(multipartBody);
-    });
+    setYoutubeUploadError(
+      isGu
+        ? 'સુરક્ષા માટે OAuth Client ID અને API Keys કોડમાં બંધ (Disabled) છે.'
+        : 'OAuth Client ID & API keys are disabled in code for others.'
+    );
   };
 
   const handleDirectUploadToYouTube = async () => {
-    setYoutubeUploadError(null);
-
-    const clientId = googleClientId.trim();
-    if (!clientId) {
-      setYoutubeUploadError(
-        isGu
-          ? 'કૃપા કરીને નીચે Studio Settings માં તમારો Google OAuth Client ID પેસ્ટ કરીને સેવ કરો.'
-          : 'Please paste and save your Google OAuth Client ID in Studio Settings below.'
-      );
-      return;
-    }
-
-    // Persist Client ID automatically if user forgot clicking Save
     try {
-      localStorage.setItem(GOOGLE_CLIENT_ID_STORAGE_KEY, clientId);
+      localStorage.removeItem(GOOGLE_CLIENT_ID_STORAGE_KEY);
     } catch {}
-
-    if (!generatedVideoBlob) {
-      setYoutubeUploadError(
-        isGu
-          ? 'પહેલા "📥 Download Video (.webm/.mp4)" પર ક્લિક કરીને વિડિયો બ્લોબ જનરેટ કરો, ત્યારબાદ સીધો YouTube અપલોડ કરો.'
-          : 'Please generate the video blob first using "Download Video (.webm/.mp4)", then click Direct Upload to YouTube.'
-      );
-      return;
-    }
-
-    setIsUploadingToYouTube(true);
-    setYoutubeUploadProgress(0);
-    setUploadedYouTubeVideo(null);
-
-    try {
-      setYoutubeUploadStage(
-        isGu ? 'Google OAuth પોપઅપ દ્વારા પરવાનગી મેળવી રહ્યું છે...' : 'Requesting YouTube OAuth access token via popup...'
-      );
-      const token = youtubeAccessToken || (await requestYouTubeAccessToken(clientId));
-
-      setYoutubeUploadStage(
-        isGu ? 'YouTube Data API v3 પર વિડિયો અપલોડ થાય છે...' : 'Uploading video to YouTube Data API v3...'
-      );
-
-      const safeTitle = (youtubeTitle || activeHeadlineGu || 'Voice of Valod News')
-        .replace(/[<>]/g, '')
-        .trim()
-        .slice(0, 100);
-
-      const baseDesc = (youtubeDescription || '').trim();
-      const hasCredits = baseDesc.toLowerCase().includes('zentrix digital');
-      const creditsFooter =
-        '\n\n━━━━━━━━━━━━━━━━━━━━\n' +
-        '📢 Credits: Voice of Valod News (@voiceofvalod) & Zentrix Digital\n' +
-        '🎙️ AI Newsroom Studio • Local News... Smartly!\n' +
-        '#Valod #Tapi #GujaratNews #VoiceOfValod';
-      const fullDescription = (hasCredits ? baseDesc : `${baseDesc}${creditsFooter}`).slice(0, 4900);
-
-      const cleanTagSet = new Set<string>([
-        'Valod',
-        'Tapi',
-        'GujaratNews',
-        'VoiceOfValod',
-        'ValodNews',
-        ...youtubeHashtags.map((t) => t.replace(/^#/, '').trim()).filter(Boolean),
-      ]);
-
-      const metadata = {
-        snippet: {
-          title: safeTitle,
-          description: fullDescription,
-          tags: Array.from(cleanTagSet).slice(0, 20),
-          categoryId: '25',
-          defaultLanguage: 'gu',
-        },
-        status: {
-          privacyStatus,
-          selfDeclaredMadeForKids: false,
-        },
-      };
-
-      const uploaded = await uploadBlobMultipartToYouTube(
-        generatedVideoBlob,
-        generatedVideoMimeType,
-        token,
-        metadata
-      );
-
-      const watchUrl = `https://www.youtube.com/watch?v=${uploaded.id}`;
-      const studioUrl = `https://studio.youtube.com/video/${uploaded.id}/edit`;
-
-      setUploadedYouTubeVideo({
-        id: uploaded.id,
-        url: watchUrl,
-        studioUrl,
-        privacyStatus,
-        title: safeTitle,
-      });
-      setPublishSuccess({
-        success: true,
-        messageGu: `વિડિયો સફળતાપૂર્વક @voiceofvalod પર (${privacyStatus.toUpperCase()}) અપલોડ થઈ ગયો છે!`,
-      });
-
-      fetch('/api/traffic/hit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ event: 'video_export' }),
-      }).catch(() => {});
-    } catch (err: any) {
-      setYoutubeUploadError(err?.message || 'YouTube upload failed.');
-    } finally {
-      setIsUploadingToYouTube(false);
-      setYoutubeUploadStage('');
-    }
+    setYoutubeUploadError(
+      isGu
+        ? 'સુરક્ષા માટે Google OAuth Keys અન્ય યુઝર્સ માટે કોડમાં બંધ (Disabled) છે. કૃપા કરીને વિડિયો ડાઉનલોડ કરી YouTube Studio માં અપલોડ કરો.'
+        : 'Google OAuth keys are disabled in code for external users. Download the video and upload via YouTube Studio.'
+    );
   };
 
   const handleInstantServerVideoDownload = async () => {
@@ -643,22 +385,13 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
 
   const handlePublishToYoutubePublic = async () => {
     setIsPublishingPublic(true);
-    try {
-      const res = await fetch('/api/youtube/publish-public', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          videoTitle: youtubeTitle || activeHeadlineGu,
-          description: `${youtubeDescription}\n\n${youtubeHashtags.join(' ')}`
-        })
-      });
-      const data = await res.json();
-      setPublishSuccess(data);
-    } catch (err: any) {
-      setPublishSuccess({ success: false, error: err?.message || 'Error' });
-    } finally {
-      setIsPublishingPublic(false);
-    }
+    setPublishSuccess({
+      success: false,
+      disabled: true,
+      messageGu:
+        'સુરક્ષા માટે API Keys અન્ય યુઝર્સ માટે બંધ છે — વિડિયો ડાઉનલોડ કરી Owner Approval દ્વારા YouTube / Instagram / LinkedIn પર પબ્લિશ કરો.',
+    });
+    setIsPublishingPublic(false);
   };
 
   const copyPublishMetadata = () => {
@@ -1545,6 +1278,7 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
           scriptGujarati: activeScriptGu,
           location: activeLocation,
           aspectRatio: aspectRatio === '9:16' ? '9:16' : '16:9',
+          durationSeconds: videoDurationMode === '65s' ? 65 : 20,
           mode: mode === 'compile_pasted' ? 'free_prompt' : mode,
           customScriptFromChatGPT: mode === 'compile_pasted' ? chatGptPastedScript : ''
         })
@@ -1882,7 +1616,7 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs font-bold text-sky-300">
-                      Google Gemini Studio (`gemini-4-hydrogen` + `gemini-3.8-flash-lite-tts` Voice + FFmpeg HD MP4)
+                      Google Gemini Studio (Free-Tier AI Script + Anchor Maya Voice + FFmpeg HD MP4)
                     </span>
                   </div>
                   <p className="text-xs text-slate-300 font-['Noto_Sans_Gujarati',sans-serif] leading-relaxed">
@@ -1911,16 +1645,6 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
                   )}
                 </button>
               </div>
-
-              {aiVoiceAudioUrl && (
-                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <span className="text-xs font-semibold text-emerald-300 flex items-center gap-1.5">
-                    <Volume2 className="w-4 h-4" />
-                    {isGu ? 'Gemini AI એન્કર માયા ઓડિયો:' : 'Gemini Anchor Maya Voiceover Track:'}
-                  </span>
-                  <audio controls src={aiVoiceAudioUrl} className="h-8 w-full sm:w-72" />
-                </div>
-              )}
             </div>
           )}
 
@@ -2124,6 +1848,16 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
                   <span>{isGu ? '🎬 OpenArt સ્લાઇડ્સ -> MP4 બનાવો' : '🎬 Compile Visuals to MP4'}</span>
                 </button>
               </div>
+            </div>
+          )}
+
+          {aiVoiceAudioUrl && (
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <span className="text-xs font-semibold text-emerald-300 flex items-center gap-1.5">
+                <Volume2 className="w-4 h-4" />
+                {isGu ? 'Gemini AI એન્કર માયા ઓડિયો:' : 'Gemini Anchor Maya Voiceover Track:'}
+              </span>
+              <audio controls src={aiVoiceAudioUrl} className="h-8 w-full sm:w-72" />
             </div>
           )}
 
@@ -2452,67 +2186,35 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
                 </span>
               </div>
 
-              {/* Studio Setting 1: Google OAuth Client ID (Saved in localStorage) */}
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                    <span>{isGu ? 'Google OAuth Client ID (બ્રાઉઝરમાં સેવ થશે):' : 'Google OAuth Client ID (Saved in localStorage):'}</span>
-                  </label>
-                  {youtubeAccessToken && (
-                    <span className="text-[11px] font-mono text-emerald-400">
-                      ✔ OAuth Token Active
-                    </span>
-                  )}
+              {/* Studio Setting 1: Google OAuth Client ID (Disabled in code for others) */}
+              <div className="space-y-2">
+                <div className="p-2.5 rounded-lg bg-slate-950 border border-amber-500/30 text-[11px] text-amber-300 flex items-center gap-2">
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {isGu
+                      ? 'સુરક્ષા માટે Google OAuth Client ID અને તમામ API Keys અન્ય યુઝર્સ માટે કોડમાં બંધ (Disabled) છે.'
+                      : 'Security Lock: Google OAuth Client ID & API keys are disabled in code for external users.'}
+                  </span>
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-2">
+                <div className="flex flex-col sm:flex-row gap-2 opacity-60">
                   <input
                     type="text"
-                    value={googleClientId}
-                    onChange={(e) => setGoogleClientId(e.target.value)}
-                    placeholder="1234567890-xxxxxxxx.apps.googleusercontent.com"
-                    className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-red-500"
+                    value=""
+                    disabled
+                    readOnly
+                    placeholder={isGu ? 'અન્ય યુઝર્સ માટે કોડમાં બંધ (Disabled)' : 'Disabled in code for others'}
+                    className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-500 font-mono cursor-not-allowed"
                   />
                   <button
                     type="button"
-                    onClick={handleSaveGoogleClientId}
-                    className="min-h-[40px] px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 transition"
+                    disabled
+                    className="min-h-[40px] px-4 py-2 rounded-lg bg-slate-800 text-slate-400 border border-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 cursor-not-allowed"
                   >
-                    {clientIdSaved ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span className="text-emerald-300">{isGu ? 'સેવ થયું!' : 'Saved!'}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Save className="w-3.5 h-3.5 text-amber-400" />
-                        <span>{isGu ? 'Client ID સેવ કરો' : 'Save Client ID'}</span>
-                      </>
-                    )}
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>{isGu ? 'Disabled' : 'Disabled'}</span>
                   </button>
                 </div>
-
-                {typeof window !== 'undefined' && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-0.5">
-                    <span className="truncate">
-                      {isGu ? 'Authorized JS Origin:' : 'Authorized JS Origin:'}{' '}
-                      <code className="text-sky-300 font-mono">{window.location.origin}</code>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(window.location.origin);
-                        setCopiedOrigin(true);
-                        setTimeout(() => setCopiedOrigin(false), 2000);
-                      }}
-                      className="text-sky-400 hover:text-sky-300 font-semibold flex items-center gap-1"
-                    >
-                      {copiedOrigin ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                      <span>{copiedOrigin ? (isGu ? 'કોપી થયું' : 'Copied') : (isGu ? 'Origin કોપી' : 'Copy Origin')}</span>
-                    </button>
-                  </div>
-                )}
               </div>
 
               {/* Studio Setting 2: Privacy Toggle + Video Blob Readiness */}
@@ -2589,29 +2291,15 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
               <div className="space-y-2.5 pt-1">
                 <button
                   type="button"
-                  onClick={handleDirectUploadToYouTube}
-                  disabled={isUploadingToYouTube || isRecordingVideo}
-                  className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 text-white text-xs sm:text-sm font-bold shadow-lg flex items-center justify-center gap-2 transition active:scale-[0.99] disabled:opacity-50"
+                  disabled
+                  className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-slate-800 text-slate-400 border border-slate-700 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-not-allowed opacity-70"
                 >
-                  {isUploadingToYouTube ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>
-                        {isGu
-                          ? `YouTube (@voiceofvalod) પર અપલોડ થાય છે... ${youtubeUploadProgress}%`
-                          : `Uploading to YouTube (@voiceofvalod)... ${youtubeUploadProgress}%`}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Upload className="w-4 h-4" />
-                      <span>
-                        {isGu
-                          ? `🚀 Direct Upload to YouTube (@voiceofvalod) • ${privacyStatus === 'public' ? 'Public' : 'Unlisted'}`
-                          : `🚀 Direct Upload to YouTube (@voiceofvalod) • ${privacyStatus}`}
-                      </span>
-                    </>
-                  )}
+                  <Lock className="w-4 h-4" />
+                  <span>
+                    {isGu
+                      ? '🔒 YouTube Direct Upload Key Disabled (વિડિયો ડાઉનલોડ કરી YouTube Studio માં અપલોડ કરો)'
+                      : '🔒 Direct Upload OAuth Key Disabled for Others (Download & Upload via Studio)'}
+                  </span>
                 </button>
 
                 {isUploadingToYouTube && (

@@ -36,19 +36,53 @@ export interface NewsFeedItem {
   approvedAt?: string;
   scriptGujarati?: string;
   hashtags?: string[];
+  turboVideoUrl?: string;
+  turboAspectRatio?: '9:16' | '16:9';
+  turboDurationSec?: number;
+  publishTargets?: {
+    youtube: boolean;
+    instagram: boolean;
+    linkedin: boolean;
+  };
+  publishedPlatforms?: ('youtube' | 'instagram' | 'linkedin')[];
+  instagramCaption?: string;
+  linkedinPost?: string;
 }
+
+export type ApmcYardId = 'vyara' | 'buhari' | 'surat';
 
 export interface ValodCropPrice {
   id: string;
+  commodityKey?: 'paddy' | 'sesame' | 'ladysfinger' | string;
   nameGu: string;
   nameEn: string;
   varietyGu: string;
+  varietyEn?: string;
   minPrice: number;
   maxPrice: number;
   modalPrice: number;
+  changeInr?: number;
+  changePct?: number;
+  arrivalQuintals?: number;
   unitGu: string;
   unitEn: string;
   trend: 'up' | 'down' | 'stable';
+  history7d?: number[];
+}
+
+export interface ApmcYardDataset {
+  yardId: ApmcYardId;
+  nameGu: string;
+  nameEn: string;
+  districtGu: string;
+  districtEn: string;
+  updatedAt: string;
+  crops: ValodCropPrice[];
+}
+
+export interface ApmcSourceLink {
+  title: string;
+  url: string;
 }
 
 export interface WeatherForecastDay {
@@ -93,6 +127,10 @@ export interface ValodLocalInfo {
   mandiNameGu: string;
   mandiNameEn: string;
   crops: ValodCropPrice[];
+  apmcYards?: Record<ApmcYardId, ApmcYardDataset>;
+  apmcSource?: 'gemini_google_search' | 'benchmark_reference';
+  apmcSourceLabel?: string;
+  apmcSources?: ApmcSourceLink[];
 }
 
 export type AgentStatus = 'idle' | 'running' | 'completed' | 'awaiting_approval' | 'error';

@@ -79,30 +79,7 @@ export const PipelineWorkflow: React.FC<PipelineWorkflowProps> = ({
   };
   const [selectedAgentForInspection, setSelectedAgentForInspection] = useState<AgentInfo | null>(agents[0]);
   const [selectedCategory, setSelectedCategory] = useState<'all' | 'valod' | 'gujarat'>('all');
-  const [isPublishingToYtPublic, setIsPublishingToYtPublic] = useState(false);
-  const [ytPublicPublishResult, setYtPublicPublishResult] = useState<any>(null);
   const [copiedMetadata, setCopiedMetadata] = useState(false);
-
-  // Force Public YouTube Broadcast (Resolves Drafts on @voiceofvalod)
-  const handleForcePublicPublish = async () => {
-    setIsPublishingToYtPublic(true);
-    setYtPublicPublishResult(null);
-    try {
-      const res = await fetch('/api/youtube/publish-public', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          videoTitle: pipelineState.selectedTopic.titleGujarati
-        })
-      });
-      const data = await res.json();
-      setYtPublicPublishResult(data);
-    } catch (err: any) {
-      setYtPublicPublishResult({ success: false, error: err?.message || 'Network error' });
-    } finally {
-      setIsPublishingToYtPublic(false);
-    }
-  };
 
   // Copy full broadcast metadata
   const handleCopyMetadata = () => {
@@ -600,6 +577,15 @@ export const PipelineWorkflow: React.FC<PipelineWorkflowProps> = ({
           {/* Action buttons for 1-click publishing & copy */}
           <div className="flex items-center gap-2 flex-wrap shrink-0">
             <button
+              onClick={() => onSwitchTab('money_printer')}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-bold shadow-lg transition active:scale-95"
+              title="Open Money Printer Turbo Studio"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{isGu ? '⚡ Money Printer Turbo' : '⚡ Money Printer Turbo'}</span>
+            </button>
+
+            <button
               onClick={() => onSwitchTab('workspace')}
               className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg transition active:scale-95"
               title="Generate & Download MP4 Video"
@@ -628,23 +614,6 @@ export const PipelineWorkflow: React.FC<PipelineWorkflowProps> = ({
             </a>
           </div>
         </div>
-
-        {/* Success toast if forced public */}
-        {ytPublicPublishResult && (
-          <div className="mt-3 p-2.5 rounded-lg bg-emerald-950/80 border border-emerald-500/40 text-xs text-emerald-300 flex items-center justify-between">
-            <span className="font-['Noto_Sans_Gujarati',sans-serif]">
-              ✔ {ytPublicPublishResult.messageGu || 'વિડિયો સફળતાપૂર્વક Public તરીકે લાઈવ થઈ ગયો છે!'}
-            </span>
-            <a
-              href="https://www.youtube.com/@voiceofvalod"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-white bg-emerald-700 hover:bg-emerald-600 px-2 py-0.5 rounded text-[11px] font-bold underline"
-            >
-              @voiceofvalod ચેનલ જુઓ
-            </a>
-          </div>
-        )}
       </div>
 
       {/* Owner Approval Gate (Agent 6) Alert Banner if active */}
@@ -666,28 +635,24 @@ export const PipelineWorkflow: React.FC<PipelineWorkflowProps> = ({
                 </div>
                 <p className="text-xs text-amber-200/90 mt-1 max-w-2xl leading-relaxed">
                   {isGu
-                    ? 'કન્ટેન્ટ ક્રિએશન (Agent 4), ફેક્ટ ચેક 98% સેફ (Agent 8), SEO ઑપ્ટિમાઇઝેશન (Agent 9) અને એન્કર માયા વિડિયો સ્ટુડિયો (Agent 5) પૂર્ણ થયા છે. તમારા એક ક્લિકથી સત્તાવાર YouTube ચેનલ (@voiceofvalod) અને વેબસાઇટ પર ઓટો-પબ્લિશ થઈ જશે.'
-                    : 'Article, Anchor Maya script, 98% safe fact-check, viral SEO tags, and video staging are fully assembled. Approving will trigger instant syndication to YouTube (@voiceofvalod) and connected platforms.'}
+                    ? 'કન્ટેન્ટ ક્રિએશન (Agent 4), ફેક્ટ ચેક 98% સેફ (Agent 8), SEO ઑપ્ટિમાઇઝેશન (Agent 9) અને Money Printer Turbo × એન્કર માયા વિડિયો (Agent 5 & 12) પૂર્ણ થયા છે. મંજૂરી મળતાં જ YouTube (@voiceofvalod), Instagram Reels અને LinkedIn માટે પબ્લિશ પેકેજ તૈયાર થશે.'
+                    : 'Article, Anchor Maya script, 98% safe fact-check, viral SEO tags, and Money Printer Turbo MP4 video (Agents 5 & 12) are assembled. Owner approval unlocks publishing to YouTube (@voiceofvalod), Instagram Reels, and LinkedIn.'}
                 </p>
-                <div className="flex items-center gap-4 mt-2 text-[11px] text-slate-300 flex-wrap">
+                <div className="flex items-center gap-3 mt-2 text-[11px] text-slate-300 flex-wrap">
                   <span className="flex items-center gap-1 text-emerald-400">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> {isGu ? 'ફેક્ટ ચેક: ૧૦૦% સેફ' : 'Fact Check: 100% Safe'}
+                    <CheckCircle2 className="w-3.5 h-3.5" /> {isGu ? 'ફેક્ટ ચેક: 98% સેફ' : 'Fact Check: 98% Safe'}
                   </span>
                   <span className="flex items-center gap-1 text-red-400 font-semibold bg-red-950/60 px-2 py-0.5 rounded border border-red-700/50">
-                    <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
-                    <a href="https://www.youtube.com/@voiceofvalod" target="_blank" rel="noopener noreferrer" className="hover:underline">
-                      YouTube: @voiceofvalod
-                    </a>
+                    YouTube: @voiceofvalod
                   </span>
-                  <span className="flex items-center gap-1 text-emerald-400 font-semibold bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-700/50">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
-                    WhatsApp: +91 9426249922
+                  <span className="flex items-center gap-1 text-pink-300 font-semibold bg-pink-950/50 px-2 py-0.5 rounded border border-pink-700/50">
+                    Instagram Reels
                   </span>
-                  <span className="flex items-center gap-1 text-cyan-400">
-                    <Film className="w-3.5 h-3.5" /> {isGu ? 'એન્કર માયા વિડિયો તૈયાર' : 'Anchor Maya Video Ready'}
+                  <span className="flex items-center gap-1 text-sky-300 font-semibold bg-sky-950/50 px-2 py-0.5 rounded border border-sky-700/50">
+                    LinkedIn Page
                   </span>
-                  <span className="flex items-center gap-1 text-purple-400">
-                    <TrendingUp className="w-3.5 h-3.5" /> {isGu ? 'હાઇ-CTR થંબનેલ રેડી' : 'Viral Thumbnail Ready'}
+                  <span className="flex items-center gap-1 text-amber-300">
+                    <Film className="w-3.5 h-3.5" /> {isGu ? 'Money Printer Turbo MP4 રેડી' : 'Money Printer Turbo MP4 Ready'}
                   </span>
                 </div>
               </div>
@@ -869,27 +834,27 @@ export const PipelineWorkflow: React.FC<PipelineWorkflowProps> = ({
               </button>
               {(selectedAgentForInspection.number === 4 || selectedAgentForInspection.number === 5) && (
                 <button
-                  onClick={() => onSwitchTab('workspace')}
-                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition"
+                  onClick={() => onSwitchTab('money_printer')}
+                  className="px-3 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 text-xs font-semibold border border-amber-500/40 transition"
                 >
-                  {isGu ? 'આર્ટિકલ & સ્ક્રિપ્ટ જુઓ' : 'View Script & Video'}
+                  {isGu ? '⚡ Money Printer Turbo ખોલો' : '⚡ Open Money Printer Turbo'}
                 </button>
               )}
               {selectedAgentForInspection.number === 12 && (
                 <button
-                  onClick={() => onSwitchTab('workspace')}
+                  onClick={() => onSwitchTab('money_printer')}
                   className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white text-xs font-bold shadow transition"
                 >
-                  🎬 {isGu ? '3D એન્કર માયા વિડિયો જુઓ' : 'Watch Maya Studio Video'}
+                  ⚡ {isGu ? 'ટર્બો MP4 & એન્કર માયા સ્ટુડિયો' : 'Turbo MP4 & Maya Studio'}
                 </button>
               )}
               {selectedAgentForInspection.number === 7 && (
                 <button
-                  onClick={() => onSwitchTab('integrations')}
-                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-red-300 text-xs font-medium border border-slate-700 transition flex items-center gap-1"
+                  onClick={() => onSwitchTab('owner_control')}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-medium border border-slate-700 transition flex items-center gap-1"
                 >
-                  <RefreshCw className="w-3 h-3" />
-                  <span>{isGu ? 'YouTube OAuth સેટિંગ્સ' : 'YouTube OAuth'}</span>
+                  <Share2 className="w-3 h-3" />
+                  <span>{isGu ? 'YouTube · IG · LinkedIn પબ્લિશ' : 'Publish YT · IG · LI'}</span>
                 </button>
               )}
               {selectedAgentForInspection.number === 8 && (

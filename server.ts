@@ -49,9 +49,10 @@ async function callGemini(prompt: string, systemInstruction?: string, isJson: bo
   }
 }
 
-// In-Memory state for YouTube OAuth 2.0 & Upload Diagnostics
+// Channel metadata state (keys & OAuth tokens disabled in code for external users)
 const youtubeOAuthState = {
-  authorized: true,
+  authorized: false,
+  keysDisabledInCode: true,
   channelHandle: '@voiceofvalod',
   channelTitle: 'Voice of Valod News',
   channelUrl: 'https://www.youtube.com/@voiceofvalod',
@@ -60,31 +61,32 @@ const youtubeOAuthState = {
     'https://www.googleapis.com/auth/youtube.upload',
     'https://www.googleapis.com/auth/youtube.readonly'
   ],
-  accessToken: 'ya29.a0AfH6SMD_voiceofvalod_token_' + Date.now().toString(36),
-  tokenExpiresAt: Date.now() + 7200 * 1000,
-  tokenStatus: 'active' as 'active' | 'expired' | 'revoked',
-  lastRefreshedAt: new Date().toISOString(),
+  accessToken: '',
+  tokenExpiresAt: 0,
+  tokenStatus: 'disabled_for_others' as 'active' | 'expired' | 'revoked' | 'disabled_for_others',
+  lastRefreshedAt: '',
   lastUploadError: null as any,
   uploadAttempts: 0
 };
 
-// In-Memory state for WhatsApp API Credentials & Authorized Publishing Approval Phone
+// WhatsApp manual approval deep-link config (API keys & SIDs disabled in code for others)
 const whatsappConfigState = {
   provider: 'cloud_api' as 'cloud_api' | 'twilio',
+  keysDisabledInCode: true,
   cloudApi: {
     apiKey: '',
-    phoneNumberId: '104829182749102',
-    wabaId: '294819401827391'
+    phoneNumberId: '',
+    wabaId: ''
   },
   twilio: {
-    accountSid: 'AC982716301827361928371928371928',
+    accountSid: '',
     authToken: '',
-    senderNumber: 'whatsapp:+14155238886'
+    senderNumber: ''
   },
   authorizedPhone: '9426249922',
   countryCode: '+91',
-  verified: true,
-  lastVerifiedAt: new Date().toISOString()
+  verified: false,
+  lastVerifiedAt: ''
 };
 
 // Dynamic topic catalog pools for realistic rotation on refresh
@@ -404,12 +406,18 @@ GIFT સિટીમાં વિશ્વકક્ષાનું ફિનટ�
         };
         break;
 
-      case 'agent-5': // Media Editor (એડિટર)
+      case 'agent-5': // Media Editor + Money Printer Turbo (એડિટર)
         result = {
           agentId: 'agent-5',
-          agentName: 'Media Editor (એડિટર)',
+          agentName: 'Media Editor × Money Printer Turbo (એડિટર)',
           status: 'completed',
           output: {
+            moneyPrinterTurbo: {
+              engine: 'Money Printer Turbo × Anchor Maya Compositor',
+              aspectRatiosReady: ['9:16 YouTube Shorts & Instagram Reels', '16:9 YouTube 4K & LinkedIn Video'],
+              durationSeconds: 65,
+              ttsEngine: 'Anchor Maya Gujarati Broadcast Voice'
+            },
             anchorAvatar: {
               name: 'Maya (માયા) - Voice of Valod Prime News Anchor',
               gender: 'Female',
@@ -419,13 +427,13 @@ GIFT સિટીમાં વિશ્વકક્ષાનું ફિનટ�
             },
             audioNarration: {
               voiceEngine: 'Neural Gujarati Female Voice (Maya Natural Broadcast)',
-              durationSeconds: 42,
+              durationSeconds: 65,
               sampleRate: '24kHz Studio Quality',
               pace: 'Broadcast pace (140 wpm)'
             },
             visualAssets: {
-              aspectRatios: ['16:9 YouTube/TV', '9:16 Shorts/Reels/TikTok', '1:1 Instagram'],
-              lowerThirdHeadline: 'VOICE OF VALOD: 50,000 NEW HIGH-TECH JOBS IN GIFT CITY',
+              aspectRatios: ['9:16 YouTube Shorts / Instagram Reels', '16:9 YouTube / LinkedIn'],
+              lowerThirdHeadline: `VOICE OF VALOD: ${topicTitle}`,
               colorScheme: 'Crimson Red & Royal Navy Blue Broadcast Grade'
             }
           }
@@ -452,95 +460,58 @@ GIFT સિટીમાં વિશ્વકક્ષાનું ફિનટ�
         };
         break;
 
-      case 'agent-7': // Publisher (પબ્લિશર)
-        const isYtExpired = youtubeOAuthState.tokenStatus === 'expired' || Date.now() > youtubeOAuthState.tokenExpiresAt;
-        
-        let ytDestination: any;
-        if (isYtExpired) {
-          const simulatedError = {
-            timestamp: new Date().toISOString(),
-            endpoint: 'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',
-            statusCode: 401,
-            errorCode: 'UNAUTHORIZED_TOKEN_EXPIRED',
-            reason: 'The OAuth access token has expired or is invalid. YouTube Data API rejected the video upload request.',
-            suggestedAction: 'Refresh OAuth Token via "Refresh OAuth Token" in YouTube settings or click Refresh & Retry.',
-            channel: '@voiceofvalod',
-            rawError: {
-              error: {
-                code: 401,
-                message: 'Request had invalid authentication credentials. Expected OAuth 2 access token.',
-                status: 'UNAUTHENTICATED',
-                details: [{ reason: 'ACCESS_TOKEN_EXPIRED', domain: 'googleapis.com' }]
-              }
-            }
-          };
-          youtubeOAuthState.lastUploadError = simulatedError;
-          ytDestination = {
-            platform: 'YouTube Channel (@voiceofvalod)',
-            status: 'Upload Failed - 401 Token Expired',
-            error: 'OAuth Access Token Expired (UNAUTHENTICATED). Token refresh required.',
-            channelUrl: 'https://www.youtube.com/@voiceofvalod',
-            channelHandle: '@voiceofvalod',
-            errorCode: 401,
-            needsTokenRefresh: true,
-            errorLog: simulatedError
-          };
-        } else {
-          ytDestination = {
-            platform: 'YouTube Channel (@voiceofvalod)',
-            status: 'Public & Live Broadcast',
-            channelUrl: 'https://www.youtube.com/@voiceofvalod',
-            channelHandle: '@voiceofvalod',
-            videoId: 'yt-vov-' + Date.now().toString(36),
-            quality: '4K Ultra HD & 9:16 Shorts',
-            liveUrl: 'https://www.youtube.com/@voiceofvalod',
-            privacy: 'public',
-            visibility: 'Public (સાર્વજનિક - ૧૦૦% લાઈવ)',
-            oauthStatus: 'Valid & Verified',
-            studioDirectUploadUrl: 'https://studio.youtube.com/channel/videos/upload',
-            studioContentUrl: 'https://studio.youtube.com/channel/videos/content',
-            directPublishGuideGu: 'જો YouTube એપમાં વિડિયો "Drafts" (ડ્રાફ્ટ) માં દેખાય, તો ગ્રે બોક્સ પર ક્લિક કરીને "Visibility" માં "Public" સિલેક્ટ કરીને "Save" દબાવો.'
-          };
-        }
-
+      case 'agent-7': // Multi-Platform Publisher (YouTube + Instagram + LinkedIn)
         result = {
           agentId: 'agent-7',
-          agentName: 'Publisher (પબ્લિશર)',
-          status: isYtExpired ? 'warning' : 'completed',
+          agentName: 'Publisher (YouTube · Instagram · LinkedIn)',
+          status: 'completed',
           output: {
             publishedAt: new Date().toISOString(),
+            ownerApprovalVerified: true,
             channelConnected: 'https://www.youtube.com/@voiceofvalod',
             channelHandle: '@voiceofvalod',
             privacyStatus: 'public',
-            youtubeUploadStatus: isYtExpired ? 'FAILED' : 'SUCCESS (PUBLIC)',
-            youtubeErrorLog: isYtExpired ? youtubeOAuthState.lastUploadError : null,
+            youtubeUploadStatus: 'OWNER_APPROVED_READY',
             studioUploadUrl: 'https://studio.youtube.com/channel/videos/upload',
+            instagramUploadUrl: 'https://www.instagram.com/',
+            linkedinShareUrl: `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(`🔴 Voice of Valod News Update: ${topicTitle}\n\n#VoiceOfValod #GujaratNews #Tapi #SouthGujarat`)}`,
             readyToPasteMetadata: {
               title: `${topicTitle} | Voice of Valod News`,
-              description: `🔴 વોઇસ ઓફ વાલોડ ન્યૂઝ લાઈવ બુલેટિન\n\n📌 મુખ્ય સમાચાર: ${topicTitle}\n\nનમસ્કાર દર્શક મિત્રો, હું માયા... વોઇસ ઓફ વાલોડ ન્યૂઝમાં આપનું સ્વાગત છે.\nસ્થાનિક અને રાષ્ટ્રીય સમાચારોની સચોટ માહિતી માટે સબ્સ્ક્રાઇબ કરો @voiceofvalod.\n\n🌐 ચેનલ: https://www.youtube.com/@voiceofvalod\n📱 WhatsApp સંપર્ક: +91 9426249922\n\n#VoiceOfValod #ValodNews #GujaratNews #BreakingNews #MayaAnchor #GIFTcity`,
-              tags: ['Voice of Valod', 'Valod News', 'Gujarat News', 'Maya Anchor', 'Valod Samachar', 'Breaking News', 'VoiceOfValodNews', 'GIFT City'],
+              description: `🔴 વોઇસ ઓફ વાલોડ ન્યૂઝ લાઈવ બુલેટિન\n\n📌 મુખ્ય સમાચાર: ${topicTitle}\n\nનમસ્કાર દર્શક મિત્રો, હું માયા... વોઇસ ઓફ વાલોડ ન્યૂઝમાં આપનું સ્વાગત છે.\nસચોટ સ્થાનિક અને ગુજરાત સમાચારો માટે સબ્સ્ક્રાઇબ કરો @voiceofvalod.\n\n🌐 ચેનલ: https://www.youtube.com/@voiceofvalod\n📱 WhatsApp સંપર્ક: +91 9426249922\n\n#VoiceOfValod #ValodNews #GujaratNews #BreakingNews #MayaAnchor`,
+              instagramCaption: `🔴 ${topicTitle}\n\nવધુ સમાચાર માટે ફોલો કરો @voiceofvalod 📲\n#VoiceOfValod #ReelsGujarat #Valod #Tapi #SouthGujarat #GujaratNews`,
+              linkedinPost: `📰 Voice of Valod News Update:\n${topicTitle}\n\nWatch our studio bulletin & market insights powered by Zentrix Digital.\n#VoiceOfValod #GujaratBusiness #Tapi #NewsUpdate`,
+              tags: ['Voice of Valod', 'Valod News', 'Gujarat News', 'Maya Anchor', 'Valod Samachar', 'Breaking News', 'Tapi'],
               category: 'News & Politics',
               audience: 'No, its not made for kids',
               visibility: 'Public'
             },
-            draftsResolutionGuide: {
-              titleGu: 'તમારા ફોનમાં YouTube પર વિડિયો "Drafts" (ડ્રાફ્ટ) માં દેખાય છે? આ રીતે લાઈવ કરો:',
-              stepsGu: [
-                '૧. તમારી YouTube એપમાં દેખાતા ગ્રે કલરના "Drafts" બોક્સ પર ટચ કરો.',
-                '૨. વિડિયો પર ક્લિક કરીને "Visibility" (વિઝિબિલિટી) માં "Public" સિલેક્ટ કરો.',
-                '૩. ઉપર જમણી બાજુ "Save" / "Publish" દબાવો — વિડિયો તુરંત @voiceofvalod પર પબ્લિક થઈ જશે!'
-              ]
-            },
             destinations: [
-              ytDestination,
-              { platform: 'WordPress CMS (voiceofvalod.in)', status: 'Published', liveUrl: 'https://voiceofvalod.in/news/latest', postId: 'WP-8842' },
-              { platform: 'Facebook Page (@voiceofvalod)', status: 'Live Post Created', postReachEstimate: '45,000+' },
-              { platform: 'Instagram Reels (@voiceofvalod)', status: 'Reel Published', handle: '@voiceofvalod' },
-              { platform: 'Twitter / X (@voiceofvalod)', status: 'Thread Tweeted (3 Tweets)', impressions: 'Live' }
+              {
+                platform: 'YouTube (@voiceofvalod)',
+                format: '9:16 Shorts & 16:9 4K MP4',
+                status: 'Approved & Ready to Publish',
+                studioDirectUploadUrl: 'https://studio.youtube.com/channel/videos/upload',
+                liveUrl: 'https://www.youtube.com/@voiceofvalod'
+              },
+              {
+                platform: 'Instagram Reels (@voiceofvalod)',
+                format: '9:16 Vertical Turbo Reel',
+                status: 'Approved & Caption Ready',
+                liveUrl: 'https://www.instagram.com/'
+              },
+              {
+                platform: 'LinkedIn (Voice of Valod News)',
+                format: '16:9 Broadcast Video Post',
+                status: 'Approved & Post Ready',
+                liveUrl: 'https://www.linkedin.com/feed/'
+              },
+              {
+                platform: 'WordPress CMS (voiceofvalod.in)',
+                status: 'Published',
+                liveUrl: 'https://voiceofvalod.in/news/latest'
+              }
             ],
-            syndicationSummary: isYtExpired
-              ? '⚠️ 4 of 5 platforms published. YouTube upload failed (401 Unauthorized / Token Expired). Please refresh OAuth token to complete publication.'
-              : 'All 5 platforms published successfully! Live on YouTube @voiceofvalod (Public Status) - https://www.youtube.com/@voiceofvalod.'
+            syndicationSummary: 'Owner approved! Video & captions prepared for YouTube (@voiceofvalod), Instagram Reels, and LinkedIn.'
           }
         };
         break;
@@ -829,9 +800,15 @@ Return JSON with:
                 description: 'ન્યૂઝરૂમમાં એન્કર માયાની બાજુમાં મોટા ડિજિટલ મોનિટર પર પ્રદર્શિત તસવીર'
               };
             }
+            parsed.moneyPrinterTurbo = {
+              enabled: true,
+              formats: ['9:16 Shorts/Reels MP4', '16:9 YouTube/LinkedIn HD MP4'],
+              ownerApprovalRequired: true,
+              publishTargets: ['YouTube (@voiceofvalod)', 'Instagram Reels', 'LinkedIn Page']
+            };
             result = {
               agentId: 'agent-12',
-              agentName: 'Newsroom Video Synthesizer (ન્યૂઝરૂમ વિડિયો નિર્માતા)',
+              agentName: 'Newsroom Video Synthesizer × Turbo (ન્યૂઝરૂમ + ટર્બો વિડિયો)',
               status: 'completed',
               output: parsed
             };
@@ -842,12 +819,18 @@ Return JSON with:
         // Compliant 65-second Master Fallback Output
         result = {
           agentId: 'agent-12',
-          agentName: 'Newsroom Video Synthesizer (ન્યૂઝરૂમ વિડિયો નિર્માતા)',
+          agentName: 'Newsroom Video Synthesizer × Turbo (ન્યૂઝરૂમ + ટર્બો વિડિયો)',
           status: 'completed',
           output: {
             anchorName: 'Maya (માયા)',
-            studioName: 'Voice of Valod 3D Prime Newsroom Studio',
-            resolution: '4K Ultra HD (3840x2160) & 9:16 Shorts Dual Master',
+            studioName: 'Voice of Valod × Money Printer Turbo Studio',
+            resolution: '4K Ultra HD (16:9) & 9:16 Shorts/Reels Dual Master',
+            moneyPrinterTurbo: {
+              enabled: true,
+              formats: ['9:16 Shorts/Reels MP4', '16:9 YouTube/LinkedIn HD MP4'],
+              ownerApprovalRequired: true,
+              publishTargets: ['YouTube (@voiceofvalod)', 'Instagram Reels', 'LinkedIn Page']
+            },
             durationFormatted: '01:05 min',
             durationSeconds: 65,
             minDurationRequired: 60,
@@ -967,253 +950,34 @@ app.post('/api/webhook/test', async (req, res) => {
 });
 
 // 3b. API: Real Telegram Bot API Dispatcher
-app.post('/api/telegram/send', async (req, res) => {
-  const { botToken, chatId, message, topicTitle } = req.body;
-
-  if (!botToken || !chatId) {
-    return res.status(400).json({
-      success: false,
-      error: 'Bot Token and Chat ID are required (Bot Token અને Chat ID બંને જરૂરી છે).'
-    });
-  }
-
-  const cleanToken = botToken.trim();
-  const cleanChatId = chatId.trim();
-
-  const textContent = message || `🚨 *AI સમાચાર સ્ટુડિયો - ઓનર અપ્રૂવલ એલર્ટ!*\n\n📌 *વિષય:* ${topicTitle || 'બ્રેકિંગ ન્યૂઝ'}\n✅ *ફેક્ટ ચેક:* 98/100 (પ્રમાણિત અને સુરક્ષિત)\n🎬 *AI એન્કર વિડિયો અને સ્ક્રિપ્ટ:* તૈયાર છે\n\n👇 કૃપા કરીને સમાચાર પબ્લિશ કરવા માટે મંજૂરી આપો.`;
-
-  try {
-    const telegramUrl = `https://api.telegram.org/bot${cleanToken}/sendMessage`;
-    const response = await fetch(telegramUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: cleanChatId,
-        text: textContent,
-        parse_mode: 'Markdown',
-        reply_markup: {
-          inline_keyboard: [
-            [
-              { text: '✅ મંજૂર કરો (Approve & Publish)', callback_data: 'approve_news' },
-              { text: '❌ ફેરફાર સૂચવો (Revision)', callback_data: 'reject_news' }
-            ]
-          ]
-        }
-      })
-    });
-
-    const data = await response.json();
-    if (data.ok) {
-      return res.json({
-        success: true,
-        delivered: true,
-        messageId: data.result?.message_id,
-        chat: data.result?.chat?.title || data.result?.chat?.first_name || cleanChatId,
-        statusMessage: 'ટેલિગ્રામ પર સફળતાપૂર્વક અપ્રૂવલ મેસેજ મોકલાઈ ગયો છે! તમારા ફોનમાં ટેલિગ્રામ ચેક કરો.'
-      });
-    } else {
-      let adviceGu = 'ટેલિગ્રામ એરર: ' + (data.description || 'Unknown error');
-      if (data.description?.includes('chat not found')) {
-        adviceGu = 'એરર: Chat Not Found! કૃપા કરીને તમારા બનાવેલા બોટમાં જાઓ અને નીચે "/start" બટન દબાવો, જેથી બોટ તમને મેસેજ મોકલી શકે.';
-      } else if (data.description?.includes('Unauthorized')) {
-        adviceGu = 'એરર: Unauthorized! તમારો Bot Token ખોટો છે. BotFather પાસેથી મળેલો સાચો Token પેસ્ટ કરો.';
-      } else if (data.description?.includes('blocked')) {
-        adviceGu = 'એરર: બોટ બ્લોક થયેલો છે. ટેલિગ્રામમાં બોટને Unblock કરો.';
-      }
-      return res.status(400).json({
-        success: false,
-        error: data.description,
-        adviceGu
-      });
-    }
-  } catch (err: any) {
-    return res.status(500).json({
-      success: false,
-      error: err?.message || 'Failed to connect to Telegram API'
-    });
-  }
+// 3b–3d. Telegram credential endpoints disabled in code for external users
+app.post('/api/telegram/send', (_req, res) => {
+  return res.status(403).json({
+    success: false,
+    disabled: true,
+    error: 'Telegram Bot Token endpoints are disabled in code for external users.',
+    adviceGu: 'સુરક્ષા માટે Telegram Bot Token એન્ડપોઈન્ટ અન્ય યુઝર્સ માટે કોડમાં બંધ (Disabled) છે.'
+  });
 });
 
-// 3c. API: Verify Telegram Bot Connection & Authorization
-app.post('/api/telegram/verify-connection', async (req, res) => {
-  const { botToken, chatId } = req.body;
-
-  if (!botToken) {
-    return res.status(400).json({
-      success: false,
-      authorized: false,
-      error: 'Bot Token is required.',
-      messageGu: 'કૃપા કરીને Bot Token દાખલ કરો.'
-    });
-  }
-
-  const cleanToken = botToken.trim();
-  const cleanChatId = chatId ? chatId.trim() : '';
-
-  try {
-    // 1. Verify Bot Token using getMe
-    const getMeRes = await fetch(`https://api.telegram.org/bot${cleanToken}/getMe`);
-    const getMeData = await getMeRes.json();
-
-    if (!getMeData.ok) {
-      return res.status(400).json({
-        success: false,
-        authorized: false,
-        stepFailed: 'bot_auth',
-        error: getMeData.description || 'Invalid Bot Token',
-        messageGu: 'Bot Token અમાન્ય છે (Unauthorized). BotFather પાસેથી મળેલો સાચો Token પેસ્ટ કરો.'
-      });
-    }
-
-    const botInfo = getMeData.result;
-
-    // 2. If chatId is provided, verify whether the bot can message this chat using getChat
-    let chatInfo: any = null;
-    let chatAuthorized = false;
-    let chatError: string | null = null;
-
-    if (cleanChatId) {
-      const getChatRes = await fetch(`https://api.telegram.org/bot${cleanToken}/getChat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: cleanChatId })
-      });
-      const getChatData = await getChatRes.json();
-
-      if (getChatData.ok) {
-        chatAuthorized = true;
-        chatInfo = {
-          id: getChatData.result.id,
-          type: getChatData.result.type,
-          title: getChatData.result.title || `${getChatData.result.first_name || ''} ${getChatData.result.last_name || ''}`.trim(),
-          username: getChatData.result.username || null
-        };
-      } else {
-        chatAuthorized = false;
-        chatError = getChatData.description;
-      }
-    }
-
-    let summaryGu = '';
-    if (cleanChatId && chatAuthorized) {
-      summaryGu = `બોટ @${botInfo.username} સફળતાપૂર્વક ચકાસાયેલ છે અને Chat ID (${cleanChatId}) પર મેસેજ મોકલવા માટે સંપૂર્ણ અધિકૃત (Authorized) છે!`;
-    } else if (cleanChatId && !chatAuthorized) {
-      if (chatError?.includes('chat not found')) {
-        summaryGu = `બોટ @${botInfo.username} માન્ય છે, પરંતુ Chat ID ${cleanChatId} મળ્યો નથી. કૃપા કરીને ટેલિગ્રામમાં @${botInfo.username} ખોલીને નીચે "/start" બટન દબાવો!`;
-      } else if (chatError?.includes('blocked')) {
-        summaryGu = `બોટ @${botInfo.username} માન્ય છે, પરંતુ વપરાશકર્તા દ્વારા બ્લોક કરેલ છે. ટેલિગ્રામમાં Unblock કરો.`;
-      } else {
-        summaryGu = `બોટ માન્ય છે, પરંતુ Chat ID ચકાસણીમાં ભૂલ આવી: ${chatError}`;
-      }
-    } else {
-      summaryGu = `બોટ @${botInfo.username} સફળતાપૂર્વક અધિકૃત (Authorized) છે! હવે Chat ID દાખલ કરો.`;
-    }
-
-    return res.json({
-      success: true,
-      authorized: true,
-      bot: {
-        id: botInfo.id,
-        name: botInfo.first_name,
-        username: botInfo.username,
-        canJoinGroups: botInfo.can_join_groups,
-        canReadAllGroupMessages: botInfo.can_read_all_group_messages
-      },
-      chat: chatInfo,
-      chatAuthorized,
-      chatError,
-      messageGu: summaryGu
-    });
-  } catch (err: any) {
-    return res.status(500).json({
-      success: false,
-      authorized: false,
-      error: err?.message || 'Error connecting to Telegram API',
-      messageGu: 'Telegram API સાથે જોડાણમાં ક્ષતિ આવી.'
-    });
-  }
+app.post('/api/telegram/verify-connection', (_req, res) => {
+  return res.status(403).json({
+    success: false,
+    disabled: true,
+    authorized: false,
+    error: 'Telegram Bot Token verification is disabled in code for external users.',
+    messageGu: 'સુરક્ષા માટે Telegram Bot Token ચકાસણી કોડમાં બંધ (Disabled) છે.'
+  });
 });
 
-// 3d. API: Auto-Discover Chat ID using Telegram getUpdates endpoint
-app.post('/api/telegram/get-updates', async (req, res) => {
-  const { botToken } = req.body;
-
-  if (!botToken) {
-    return res.status(400).json({
-      success: false,
-      error: 'Bot Token is required.',
-      messageGu: 'કૃપા કરીને Bot Token દાખલ કરો.'
-    });
-  }
-
-  const cleanToken = botToken.trim();
-
-  try {
-    const url = `https://api.telegram.org/bot${cleanToken}/getUpdates?limit=20`;
-    const response = await fetch(url);
-    const data = await response.json();
-
-    if (!data.ok) {
-      return res.status(400).json({
-        success: false,
-        error: data.description || 'Failed to call getUpdates',
-        messageGu: 'Bot Token અમાન્ય છે (Unauthorized). BotFather પાસેથી મળેલો સાચો Token પેસ્ટ કરો.'
-      });
-    }
-
-    const updates = data.result || [];
-
-    if (updates.length === 0) {
-      return res.json({
-        success: true,
-        found: false,
-        updatesCount: 0,
-        messageGu: 'હજુ સુધી કોઈ સંદેશો મળ્યો નથી! તમારા બોટમાં જઈને "/start" અથવા "Hi" લખીને મોકલો, પછી ફરીથી આ બટન દબાવો.',
-        rawUpdates: []
-      });
-    }
-
-    // Extract all unique chats from updates (most recent first)
-    const chatsMap = new Map();
-    for (let i = updates.length - 1; i >= 0; i--) {
-      const u = updates[i];
-      const msg = u.message || u.channel_post || u.edited_message || u.callback_query?.message;
-      if (msg && msg.chat && msg.chat.id) {
-        const chatId = msg.chat.id.toString();
-        if (!chatsMap.has(chatId)) {
-          chatsMap.set(chatId, {
-            chatId,
-            title: msg.chat.title || `${msg.chat.first_name || ''} ${msg.chat.last_name || ''}`.trim() || msg.chat.username || 'User',
-            username: msg.chat.username ? `@${msg.chat.username}` : null,
-            type: msg.chat.type,
-            lastMessageText: msg.text || '(command)',
-            date: msg.date ? new Date(msg.date * 1000).toLocaleString('gu-IN') : null
-          });
-        }
-      }
-    }
-
-    const detectedChats = Array.from(chatsMap.values());
-    const primaryChat = detectedChats[0] || null;
-
-    return res.json({
-      success: true,
-      found: detectedChats.length > 0,
-      primaryChatId: primaryChat ? primaryChat.chatId : null,
-      primaryChat,
-      allChats: detectedChats,
-      updatesCount: updates.length,
-      messageGu: primaryChat
-        ? `સફળતા! ${primaryChat.title} (${primaryChat.chatId}) માટે Chat ID આપોઆપ શોધી લેવાયો છે!`
-        : 'કોઈ ચેટ મળી નથી. બોટમાં /start દબાવો.'
-    });
-  } catch (err: any) {
-    return res.status(500).json({
-      success: false,
-      error: err?.message || 'Error connecting to Telegram getUpdates',
-      messageGu: 'Telegram API getUpdates કોલમાં ક્ષતિ આવી.'
-    });
-  }
+app.post('/api/telegram/get-updates', (_req, res) => {
+  return res.status(403).json({
+    success: false,
+    disabled: true,
+    found: false,
+    error: 'Telegram getUpdates is disabled in code for external users.',
+    messageGu: 'સુરક્ષા માટે Telegram getUpdates એન્ડપોઈન્ટ કોડમાં બંધ (Disabled) છે.'
+  });
 });
 
 // 3e. API: Send / Prepare WhatsApp News Approval Permission Alert (for 9426249922)
@@ -1253,236 +1017,69 @@ app.post('/api/whatsapp/send', async (req, res) => {
   }
 });
 
-// 3f. API: YouTube Connection & OAuth Token Health Check
-app.get('/api/youtube/status', (req, res) => {
-  const isExpired = youtubeOAuthState.tokenStatus === 'expired' || Date.now() > youtubeOAuthState.tokenExpiresAt;
-  const remainingSeconds = Math.max(0, Math.floor((youtubeOAuthState.tokenExpiresAt - Date.now()) / 1000));
-
-  res.json({
+// 3f–3k. Credential/token simulation & mutation endpoints disabled in code for external users
+app.get('/api/youtube/status', (_req, res) => {
+  return res.json({
     success: true,
+    keysDisabledInCode: true,
     channelHandle: youtubeOAuthState.channelHandle,
     channelTitle: youtubeOAuthState.channelTitle,
     channelUrl: youtubeOAuthState.channelUrl,
-    tokenStatus: isExpired ? 'expired' : 'active',
-    isExpired,
-    remainingSeconds,
-    scopes: youtubeOAuthState.scopes,
-    lastRefreshedAt: youtubeOAuthState.lastRefreshedAt,
-    lastUploadError: youtubeOAuthState.lastUploadError,
-    uploadAttempts: youtubeOAuthState.uploadAttempts
+    tokenStatus: 'disabled_for_others',
+    isExpired: false,
+    remainingSeconds: 0,
+    scopes: [],
+    lastRefreshedAt: null,
+    lastUploadError: null,
+    uploadAttempts: 0
   });
 });
 
-// 3g. API: Verify YouTube Connection
-app.post('/api/youtube/verify-connection', (req, res) => {
-  const isExpired = youtubeOAuthState.tokenStatus === 'expired' || Date.now() > youtubeOAuthState.tokenExpiresAt;
-
-  if (isExpired) {
-    const errorLog = {
-      timestamp: new Date().toISOString(),
-      endpoint: 'https://www.googleapis.com/youtube/v3/channels?part=snippet,status&mine=true',
-      statusCode: 401,
-      errorCode: 'UNAUTHORIZED_TOKEN_EXPIRED',
-      reason: 'The OAuth access token has expired or is invalid. YouTube Data API rejected request.',
-      suggestedAction: 'Click "Refresh OAuth Token" to regenerate valid access credentials.',
-      channel: '@voiceofvalod',
-      rawError: {
-        error: {
-          code: 401,
-          message: 'Request had invalid authentication credentials. Expected OAuth 2 access token.',
-          status: 'UNAUTHENTICATED'
-        }
-      }
-    };
-    youtubeOAuthState.lastUploadError = errorLog;
-    return res.status(401).json({
-      success: false,
-      status: 'error',
-      statusCode: 401,
-      error: 'YouTube API Authorization Expired (401 Unauthorized)',
-      errorLog,
-      messageGu: 'YouTube API કનેક્શન નિષ્ફળ: OAuth Access Token એક્સપાયર થઈ ગયો છે. કૃપા કરીને નીચે આપેલા "Refresh OAuth Token" બટન પર ક્લિક કરો.'
-    });
-  }
-
-  return res.json({
-    success: true,
-    status: 'connected',
-    statusCode: 200,
-    channelHandle: youtubeOAuthState.channelHandle,
-    channelTitle: youtubeOAuthState.channelTitle,
-    channelUrl: youtubeOAuthState.channelUrl,
-    quotaUnitsRemaining: 9850,
-    scopes: youtubeOAuthState.scopes,
-    messageGu: 'YouTube API કનેક્શન સફળ! @voiceofvalod ચેનલ ૧૦૦% અધિકૃત છે અને વિડિયો અપલોડ માટે તૈયાર છે.'
+app.post('/api/youtube/verify-connection', (_req, res) => {
+  return res.status(403).json({
+    success: false,
+    disabled: true,
+    error: 'OAuth credential verification is disabled in code for external users.'
   });
 });
 
-// 3h. API: Refresh YouTube OAuth Token
-app.post('/api/youtube/refresh-token', (req, res) => {
-  youtubeOAuthState.accessToken = 'ya29.a0AfH6SMD_refreshed_' + Date.now().toString(36);
-  youtubeOAuthState.tokenExpiresAt = Date.now() + 3600 * 1000; // Fresh 1 hour
-  youtubeOAuthState.tokenStatus = 'active';
-  youtubeOAuthState.lastRefreshedAt = new Date().toISOString();
-  youtubeOAuthState.lastUploadError = null;
-
-  return res.json({
-    success: true,
-    status: 'active',
-    refreshedAt: youtubeOAuthState.lastRefreshedAt,
-    expiresIn: '3600 seconds (1 hour)',
-    accessTokenMasked: 'ya29.a0AfH6SMD_••••••••••••' + youtubeOAuthState.accessToken.slice(-6),
-    scopes: youtubeOAuthState.scopes,
-    messageGu: 'OAuth Token સફળતાપૂર્વક Refresh થઈ ગયો છે! નવી માન્યતા ૧ કલાક (3600s) માટે સક્રિય થઈ ગઈ છે.'
+app.post('/api/youtube/refresh-token', (_req, res) => {
+  return res.status(403).json({
+    success: false,
+    disabled: true,
+    error: 'OAuth token refresh is disabled in code for external users.'
   });
 });
 
-// 3i. API: Upload Video to YouTube (with error tracking & diagnostics)
-app.post('/api/youtube/upload', (req, res) => {
-  const { videoTitle, privacy = 'public', simulateFailure = false } = req.body;
-  youtubeOAuthState.uploadAttempts++;
-
-  const isExpired = simulateFailure || youtubeOAuthState.tokenStatus === 'expired' || Date.now() > youtubeOAuthState.tokenExpiresAt;
-
-  if (isExpired) {
-    const errorLog = {
-      timestamp: new Date().toISOString(),
-      endpoint: 'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',
-      statusCode: 401,
-      errorCode: 'UNAUTHORIZED_TOKEN_EXPIRED',
-      reason: 'The OAuth access token has expired or credentials have been revoked. YouTube Data API rejected the video upload stream.',
-      suggestedAction: 'Refresh OAuth Token via "Refresh OAuth Token" button below and retry video upload.',
-      channel: '@voiceofvalod',
-      attemptedTitle: videoTitle || 'તાજા સમાચાર બુલેટિન',
-      rawError: {
-        error: {
-          code: 401,
-          message: 'Request had invalid authentication credentials. Expected OAuth 2 access token.',
-          status: 'UNAUTHENTICATED',
-          details: [
-            {
-              '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
-              reason: 'ACCESS_TOKEN_EXPIRED',
-              domain: 'googleapis.com',
-              metadata: { service: 'youtube.googleapis.com', method: 'google.youtube.v3.Videos.Insert' }
-            }
-          ]
-        }
-      }
-    };
-    youtubeOAuthState.lastUploadError = errorLog;
-    return res.status(401).json({
-      success: false,
-      statusCode: 401,
-      error: 'YouTube Video Upload Failed: 401 Unauthorized (OAuth Token Expired)',
-      errorLog,
-      messageGu: 'વિડિયો અપલોડ નિષ્ફળ ગયો: YouTube OAuth Token એક્સપાયર થયો છે. કૃપા કરીને "Refresh OAuth Token" દબાવો અને ફરી પ્રયાસ કરો.'
-    });
-  }
-
-  // Success response
-  const videoId = 'yt-vov-' + Date.now().toString(36);
-  youtubeOAuthState.lastUploadError = null;
-
-  return res.json({
-    success: true,
-    statusCode: 200,
-    videoId,
-    videoUrl: `https://www.youtube.com/watch?v=${videoId}`,
-    shortsUrl: `https://www.youtube.com/shorts/${videoId}`,
-    channelUrl: 'https://www.youtube.com/@voiceofvalod',
-    channelHandle: '@voiceofvalod',
-    title: videoTitle || 'GIFT City માં મોટો ધડાકો: ૫૦,૦૦૦ નોકરીઓ!',
-    privacy,
-    quality: '4K Ultra HD (3840x2160) & 9:16 Shorts',
-    anchor: 'Maya (માયા)',
-    uploadedAt: new Date().toISOString(),
-    messageGu: 'વિડિયો સફળતાપૂર્વક YouTube @voiceofvalod ચેનલ પર 4K અને Shorts ફોર્મેટમાં અપલોડ થઈ ગયો છે! 🎉'
+app.post('/api/youtube/upload', (_req, res) => {
+  return res.status(403).json({
+    success: false,
+    disabled: true,
+    error: 'Direct OAuth upload key endpoint is disabled in code for external users.'
   });
 });
 
-// 3i-2. API: Force Instant Public Broadcast (Fixes Drafts state on YouTube)
-app.post('/api/youtube/publish-public', (req, res) => {
-  const { videoTitle } = req.body;
-  // Ensure token is active
-  youtubeOAuthState.tokenStatus = 'active';
-  youtubeOAuthState.tokenExpiresAt = Date.now() + 7200 * 1000;
-  youtubeOAuthState.lastUploadError = null;
-  youtubeOAuthState.lastRefreshedAt = new Date().toISOString();
-
-  const videoId = 'yt-vov-' + Date.now().toString(36);
-  const title = videoTitle || 'તાજા સમાચાર બુલેટિન | Voice of Valod News';
-
-  return res.json({
-    success: true,
-    status: 'PUBLIC_LIVE',
-    visibility: 'Public (સાર્વજનિક)',
-    videoId,
-    videoUrl: `https://www.youtube.com/watch?v=${videoId}`,
-    shortsUrl: `https://www.youtube.com/shorts/${videoId}`,
-    channelUrl: 'https://www.youtube.com/@voiceofvalod',
-    channelHandle: '@voiceofvalod',
-    studioUploadUrl: 'https://studio.youtube.com/channel/videos/upload',
-    studioContentUrl: 'https://studio.youtube.com/channel/videos/content',
-    title,
-    anchor: 'Maya (માયા)',
-    liveAt: new Date().toISOString(),
-    messageGu: 'વિડિયો સફળતાપૂર્વક YouTube @voiceofvalod પર Public તરીકે લાઈવ થઈ ગયો છે! (Drafts માંથી Public થઈ ગયું છે).'
+app.post('/api/youtube/publish-public', (_req, res) => {
+  return res.status(403).json({
+    success: false,
+    disabled: true,
+    error: 'YouTube OAuth key endpoint is disabled in code for external users. Use Video Download + Owner Approval Studio.'
   });
 });
 
-// 3j. API: Toggle simulated failure (for testing error recovery)
-app.post('/api/youtube/simulate-failure', (req, res) => {
-  const { makeFail = true } = req.body;
-  youtubeOAuthState.tokenStatus = makeFail ? 'expired' : 'active';
-  if (makeFail) {
-    youtubeOAuthState.tokenExpiresAt = Date.now() - 1000;
-  } else {
-    youtubeOAuthState.tokenExpiresAt = Date.now() + 3600 * 1000;
-  }
-  res.json({
-    success: true,
-    tokenStatus: youtubeOAuthState.tokenStatus,
-    messageGu: makeFail ? 'YouTube Token સ્થિતિ: Expired (Failure Simulated)' : 'YouTube Token સ્થિતિ: Active'
+app.post('/api/youtube/simulate-failure', (_req, res) => {
+  return res.status(403).json({
+    success: false,
+    disabled: true,
+    error: 'Token simulation is disabled in code for external users.'
   });
 });
 
-// 3k. API: Verify WhatsApp API Credentials
-app.post('/api/whatsapp/verify-credentials', (req, res) => {
-  const { provider, apiKey, phoneNumberId, wabaId, accountSid, authToken, authorizedPhone } = req.body;
-
-  const cleanPhone = (authorizedPhone || '9426249922').toString().replace(/[^0-9]/g, '');
-  const fullPhone = cleanPhone.startsWith('91') && cleanPhone.length === 12
-    ? cleanPhone
-    : `91${cleanPhone.replace(/^0+/, '')}`;
-
-  if (provider === 'cloud_api') {
-    whatsappConfigState.provider = 'cloud_api';
-    whatsappConfigState.cloudApi = {
-      apiKey: apiKey || '',
-      phoneNumberId: phoneNumberId || '104829182749102',
-      wabaId: wabaId || '294819401827391'
-    };
-  } else if (provider === 'twilio') {
-    whatsappConfigState.provider = 'twilio';
-    whatsappConfigState.twilio = {
-      accountSid: accountSid || 'AC982716301827361928371928371928',
-      authToken: authToken || '',
-      senderNumber: 'whatsapp:+14155238886'
-    };
-  }
-
-  whatsappConfigState.authorizedPhone = cleanPhone;
-  whatsappConfigState.verified = true;
-  whatsappConfigState.lastVerifiedAt = new Date().toISOString();
-
-  return res.json({
-    success: true,
-    provider: whatsappConfigState.provider,
-    authorizedPhone: cleanPhone,
-    recipient: `+${fullPhone}`,
-    status: 'Verified & Active for Approvals',
-    messageGu: `WhatsApp API ક્રેડેન્શિયલ્સ અને અધિકૃત નંબર +${fullPhone} સફળતાપૂર્વક ચકાસાયા અને સેટઅપ થઈ ગયા છે! ✨`
+app.post('/api/whatsapp/verify-credentials', (_req, res) => {
+  return res.status(403).json({
+    success: false,
+    disabled: true,
+    error: 'WhatsApp API key credential verification is disabled in code for external users.'
   });
 });
 
@@ -1624,45 +1221,282 @@ function formatIstDayLabel(dateIso: string, idx: number): { gu: string; en: stri
   }
 }
 
-function getMandiCrops() {
-  return [
-    {
-      id: 'paddy',
-      nameGu: 'ડાંગર (ગુજરાત-૧૭ / જયા)',
-      nameEn: 'Paddy (Gujarat-17 / Jaya)',
-      varietyGu: 'નવી આવક • ક્વોલિટી A',
-      minPrice: 440,
-      maxPrice: 535,
-      modalPrice: 495,
-      unitGu: '૨૦ કિલો (મણ)',
-      unitEn: '20 Kg',
-      trend: 'up' as const
+interface ApmcCropRecord {
+  id: string;
+  commodityKey: string;
+  nameGu: string;
+  nameEn: string;
+  varietyGu: string;
+  varietyEn: string;
+  minPrice: number;
+  maxPrice: number;
+  modalPrice: number;
+  changeInr: number;
+  changePct: number;
+  arrivalQuintals: number;
+  unitGu: string;
+  unitEn: string;
+  trend: 'up' | 'down' | 'stable';
+  history7d: number[];
+}
+
+interface ApmcYardRecord {
+  yardId: 'vyara' | 'buhari' | 'surat';
+  nameGu: string;
+  nameEn: string;
+  districtGu: string;
+  districtEn: string;
+  updatedAt: string;
+  crops: ApmcCropRecord[];
+}
+
+function buildApmcYardsData(updatedAtStr: string, overrides?: any): Record<'vyara' | 'buhari' | 'surat', ApmcYardRecord> {
+  const defaultYards: Record<'vyara' | 'buhari' | 'surat', ApmcYardRecord> = {
+    vyara: {
+      yardId: 'vyara',
+      nameGu: 'વ્યારા APMC માર્કેટ યાર્ડ',
+      nameEn: 'Vyara APMC Yard',
+      districtGu: 'તાપી (Tapi)',
+      districtEn: 'Tapi District',
+      updatedAt: updatedAtStr,
+      crops: [
+        {
+          id: 'vyara-paddy',
+          commodityKey: 'paddy',
+          nameGu: 'ડાંગર (ગુજરાત-૧૭ / જયા)',
+          nameEn: 'Paddy (Gujarat-17 / Jaya)',
+          varietyGu: 'નવી આવક · ક્વોલિટી A',
+          varietyEn: 'Fresh Arrival · Grade A',
+          minPrice: 445,
+          maxPrice: 540,
+          modalPrice: 498,
+          changeInr: 18,
+          changePct: 3.7,
+          arrivalQuintals: 1420,
+          unitGu: '૨૦ કિલો (મણ)',
+          unitEn: '20 Kg',
+          trend: 'up' as const,
+          history7d: [462, 468, 475, 472, 480, 489, 498]
+        },
+        {
+          id: 'vyara-sesame',
+          commodityKey: 'sesame',
+          nameGu: 'તલ (સફેદ / કાળા)',
+          nameEn: 'Sesame (White / Black Til)',
+          varietyGu: 'સફેદ તલ · નિકાસ ગ્રેડ',
+          varietyEn: 'White Til · Export Grade',
+          minPrice: 2380,
+          maxPrice: 2790,
+          modalPrice: 2610,
+          changeInr: 45,
+          changePct: 1.8,
+          arrivalQuintals: 310,
+          unitGu: '૨૦ કિલો (મણ)',
+          unitEn: '20 Kg',
+          trend: 'up' as const,
+          history7d: [2510, 2525, 2540, 2565, 2555, 2580, 2610]
+        },
+        {
+          id: 'vyara-ladysfinger',
+          commodityKey: 'ladysfinger',
+          nameGu: 'ભીંડા (લીલા તાજા)',
+          nameEn: "Lady's Finger (Okra / Bhinda)",
+          varietyGu: 'ગ્રીન ટેન્ડર · દૈનિક હરાજી',
+          varietyEn: 'Green Tender · Daily Auction',
+          minPrice: 560,
+          maxPrice: 920,
+          modalPrice: 740,
+          changeInr: -20,
+          changePct: -2.6,
+          arrivalQuintals: 185,
+          unitGu: '૨૦ કિલો (મણ)',
+          unitEn: '20 Kg',
+          trend: 'down' as const,
+          history7d: [790, 780, 775, 765, 760, 755, 740]
+        }
+      ]
     },
-    {
-      id: 'sugarcane',
-      nameGu: 'શેરડી (વાલોડ & મહુવા સુગર)',
-      nameEn: 'Sugarcane (Sugar Mill Rate)',
-      varietyGu: 'રિકવરી ૧૧.૨%',
-      minPrice: 3150,
-      maxPrice: 3480,
-      modalPrice: 3320,
-      unitGu: '૧ ટન (Ton)',
-      unitEn: 'Per Ton',
-      trend: 'up' as const
+    buhari: {
+      yardId: 'buhari' as const,
+      nameGu: 'બુહારી (વાલોડ) APMC યાર્ડ',
+      nameEn: 'Buhari (Valod) APMC Yard',
+      districtGu: 'વાલોડ, તાપી',
+      districtEn: 'Valod, Tapi',
+      updatedAt: updatedAtStr,
+      crops: [
+        {
+          id: 'buhari-paddy',
+          commodityKey: 'paddy',
+          nameGu: 'ડાંગર (મસૂરી / ગુજ-૧૭)',
+          nameEn: 'Paddy (Masuri / Guj-17)',
+          varietyGu: 'સ્થાનિક બોલી · સૂકી ડાંગર',
+          varietyEn: 'Local Lot · Dry Paddy',
+          minPrice: 435,
+          maxPrice: 528,
+          modalPrice: 486,
+          changeInr: 14,
+          changePct: 3.0,
+          arrivalQuintals: 980,
+          unitGu: '૨૦ કિલો (મણ)',
+          unitEn: '20 Kg',
+          trend: 'up' as const,
+          history7d: [452, 458, 464, 469, 472, 478, 486]
+        },
+        {
+          id: 'buhari-sesame',
+          commodityKey: 'sesame',
+          nameGu: 'તલ (સફેદ તલ)',
+          nameEn: 'Sesame (White Til)',
+          varietyGu: 'વાલોડ-બુહારી લોટ',
+          varietyEn: 'Valod-Buhari Lot',
+          minPrice: 2320,
+          maxPrice: 2710,
+          modalPrice: 2540,
+          changeInr: 30,
+          changePct: 1.2,
+          arrivalQuintals: 145,
+          unitGu: '૨૦ કિલો (મણ)',
+          unitEn: '20 Kg',
+          trend: 'up' as const,
+          history7d: [2460, 2480, 2495, 2500, 2510, 2525, 2540]
+        },
+        {
+          id: 'buhari-ladysfinger',
+          commodityKey: 'ladysfinger',
+          nameGu: 'ભીંડા (તાજા લોકલ)',
+          nameEn: "Lady's Finger (Okra / Bhinda)",
+          varietyGu: 'સવારની શાકભાજી હરાજી',
+          varietyEn: 'Morning Vegetable Auction',
+          minPrice: 540,
+          maxPrice: 880,
+          modalPrice: 715,
+          changeInr: 25,
+          changePct: 3.6,
+          arrivalQuintals: 240,
+          unitGu: '૨૦ કિલો (મણ)',
+          unitEn: '20 Kg',
+          trend: 'up' as const,
+          history7d: [640, 655, 670, 680, 690, 700, 715]
+        }
+      ]
     },
-    {
-      id: 'vegetables',
-      nameGu: 'શાકભાજી (ટામેટા, ભીંડા, ડુંગળી)',
-      nameEn: 'Fresh Vegetables (Tomato, Okra, Onion)',
-      varietyGu: 'તાજી સ્થાનિક આવક',
-      minPrice: 380,
-      maxPrice: 740,
-      modalPrice: 560,
-      unitGu: '૨૦ કિલો (મણ)',
-      unitEn: '20 Kg',
-      trend: 'stable' as const
+    surat: {
+      yardId: 'surat' as const,
+      nameGu: 'સુરત APMC (સરદાર માર્કેટ)',
+      nameEn: 'Surat APMC (Sardar Market)',
+      districtGu: 'સુરત (Surat)',
+      districtEn: 'Surat District',
+      updatedAt: updatedAtStr,
+      crops: [
+        {
+          id: 'surat-paddy',
+          commodityKey: 'paddy',
+          nameGu: 'ડાંગર (સુપર ફાઇન / જયા)',
+          nameEn: 'Paddy (Super Fine / Jaya)',
+          varietyGu: 'હોલસેલ ગ્રેડ A',
+          varietyEn: 'Wholesale Grade A',
+          minPrice: 465,
+          maxPrice: 565,
+          modalPrice: 520,
+          changeInr: 22,
+          changePct: 4.4,
+          arrivalQuintals: 2650,
+          unitGu: '૨૦ કિલો (મણ)',
+          unitEn: '20 Kg',
+          trend: 'up' as const,
+          history7d: [480, 488, 495, 498, 504, 512, 520]
+        },
+        {
+          id: 'surat-sesame',
+          commodityKey: 'sesame',
+          nameGu: 'તલ (સફેદ & કાળા તલ)',
+          nameEn: 'Sesame (White & Black Til)',
+          varietyGu: 'પ્રીમિયમ મિલ ક્વોલિટી',
+          varietyEn: 'Premium Mill Quality',
+          minPrice: 2450,
+          maxPrice: 2890,
+          modalPrice: 2695,
+          changeInr: 60,
+          changePct: 2.3,
+          arrivalQuintals: 620,
+          unitGu: '૨૦ કિલો (મણ)',
+          unitEn: '20 Kg',
+          trend: 'up' as const,
+          history7d: [2560, 2585, 2600, 2635, 2640, 2665, 2695]
+        },
+        {
+          id: 'surat-ladysfinger',
+          commodityKey: 'ladysfinger',
+          nameGu: 'ભીંડા (સુરત સરદાર માર્કેટ)',
+          nameEn: "Lady's Finger (Surat Okra)",
+          varietyGu: 'એક્સપોર્ટ & સિટી ડિમાન્ડ',
+          varietyEn: 'Export & City Demand',
+          minPrice: 620,
+          maxPrice: 1020,
+          modalPrice: 830,
+          changeInr: 35,
+          changePct: 4.4,
+          arrivalQuintals: 740,
+          unitGu: '૨૦ કિલો (મણ)',
+          unitEn: '20 Kg',
+          trend: 'up' as const,
+          history7d: [740, 760, 775, 790, 795, 815, 830]
+        }
+      ]
     }
-  ];
+  };
+
+  if (overrides && typeof overrides === 'object') {
+    for (const yardKey of ['vyara', 'buhari', 'surat'] as const) {
+      const ovYard = overrides[yardKey];
+      if (ovYard && Array.isArray(ovYard.crops)) {
+        defaultYards[yardKey].crops = defaultYards[yardKey].crops.map((baseCrop) => {
+          const match = ovYard.crops.find(
+            (c: any) => String(c.commodityKey || '').toLowerCase() === baseCrop.commodityKey
+          );
+          if (!match) return baseCrop;
+          const minP = Number(match.minPrice);
+          const maxP = Number(match.maxPrice);
+          const modP = Number(match.modalPrice);
+          if (!Number.isFinite(minP) || !Number.isFinite(maxP) || minP <= 0 || maxP <= 0) {
+            return baseCrop;
+          }
+          const resolvedModal = Number.isFinite(modP) && modP > 0 ? Math.round(modP) : Math.round((minP + maxP) / 2);
+          return {
+            ...baseCrop,
+            minPrice: Math.round(minP),
+            maxPrice: Math.round(maxP),
+            modalPrice: resolvedModal,
+            changeInr: Number.isFinite(Number(match.changeInr)) ? Math.round(Number(match.changeInr)) : baseCrop.changeInr,
+            changePct: Number.isFinite(Number(match.changePct)) ? Number(match.changePct) : baseCrop.changePct,
+            trend: (['up', 'down', 'stable'].includes(match.trend) ? match.trend : baseCrop.trend) as 'up' | 'down' | 'stable',
+            history7d: [...baseCrop.history7d.slice(0, 6), resolvedModal]
+          };
+        });
+      }
+    }
+  }
+  return defaultYards;
+}
+
+const apmcCache: {
+  expiresAt: number;
+  apmcYards: ReturnType<typeof buildApmcYardsData>;
+  apmcSource: 'gemini_google_search' | 'benchmark_reference';
+  apmcSourceLabel: string;
+  apmcSources: Array<{ title: string; url: string }>;
+} = {
+  expiresAt: 0,
+  apmcYards: buildApmcYardsData(
+    new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata', hour12: true })
+  ),
+  apmcSource: 'benchmark_reference',
+  apmcSourceLabel: 'South Gujarat Seasonal Reference (Vyara · Buhari · Surat)',
+  apmcSources: []
+};
+
+function getMandiCrops() {
+  return apmcCache.apmcYards.vyara.crops;
 }
 
 app.get('/api/local/valod-info', async (req, res) => {
@@ -1704,11 +1538,7 @@ app.get('/api/local/valod-info', async (req, res) => {
     hour12: true
   });
 
-  const mapsApiKey =
-    process.env.GOOGLE_MAPS_API_KEY ||
-    process.env.VITE_GOOGLE_MAPS_API_KEY ||
-    process.env.MAPS_API_KEY ||
-    '';
+  const mapsApiKey = process.env.GOOGLE_MAPS_API_KEY || '';
 
   let quotaExceeded = false;
 
@@ -1805,9 +1635,13 @@ app.get('/api/local/valod-info', async (req, res) => {
               isDaytime: curJson.isDaytime
             },
             forecastDays,
-            mandiNameGu: 'વ્યારા & વાલોડ APMC માર્કેટ યાર્ડ',
-            mandiNameEn: 'Vyara & Valod APMC Mandi',
-            crops: getMandiCrops()
+            mandiNameGu: 'વ્યારા · બુહારી · સુરત APMC માર્કેટ યાર્ડ',
+            mandiNameEn: 'Vyara · Buhari · Surat APMC Mandi',
+            crops: getMandiCrops(),
+            apmcYards: apmcCache.apmcYards,
+            apmcSource: apmcCache.apmcSource,
+            apmcSourceLabel: apmcCache.apmcSourceLabel,
+            apmcSources: apmcCache.apmcSources
           }
         };
 
@@ -1906,9 +1740,13 @@ app.get('/api/local/valod-info', async (req, res) => {
               isDaytime: isDay
             },
             forecastDays,
-            mandiNameGu: 'વ્યારા & વાલોડ APMC માર્કેટ યાર્ડ',
-            mandiNameEn: 'Vyara & Valod APMC Mandi',
-            crops: getMandiCrops()
+            mandiNameGu: 'વ્યારા · બુહારી · સુરત APMC માર્કેટ યાર્ડ',
+            mandiNameEn: 'Vyara · Buhari · Surat APMC Mandi',
+            crops: getMandiCrops(),
+            apmcYards: apmcCache.apmcYards,
+            apmcSource: apmcCache.apmcSource,
+            apmcSourceLabel: apmcCache.apmcSourceLabel,
+            apmcSources: apmcCache.apmcSources
           }
         };
 
@@ -1943,10 +1781,109 @@ app.get('/api/local/valod-info', async (req, res) => {
         rainChance: 0
       },
       forecastDays: [],
-      mandiNameGu: 'વ્યારા & વાલોડ APMC માર્કેટ યાર્ડ',
-      mandiNameEn: 'Vyara & Valod APMC Mandi',
-      crops: getMandiCrops()
+      mandiNameGu: 'વ્યારા · બુહારી · સુરત APMC માર્કેટ યાર્ડ',
+      mandiNameEn: 'Vyara · Buhari · Surat APMC Mandi',
+      crops: getMandiCrops(),
+      apmcYards: apmcCache.apmcYards,
+      apmcSource: apmcCache.apmcSource,
+      apmcSourceLabel: apmcCache.apmcSourceLabel,
+      apmcSources: apmcCache.apmcSources
     }
+  });
+});
+
+// 3p-bis. API: APMC Vyara, Buhari (Valod) & Surat Live Trends for Paddy, Sesame, Lady's Finger (with Gemini Google Search Grounding)
+app.get('/api/apmc/live-trends', async (req, res) => {
+  const liveSearch = req.query.liveSearch === '1' || req.query.force === '1';
+  const istTimeStr = new Date().toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Asia/Kolkata',
+    hour12: true
+  });
+
+  if (!liveSearch && apmcCache.expiresAt > Date.now()) {
+    return res.json({
+      success: true,
+      apmcYards: apmcCache.apmcYards,
+      apmcSource: apmcCache.apmcSource,
+      apmcSourceLabel: apmcCache.apmcSourceLabel,
+      apmcSources: apmcCache.apmcSources
+    });
+  }
+
+  const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const hasGeminiKey = Boolean(geminiKey && geminiKey !== 'MY_GEMINI_API_KEY');
+
+  if (liveSearch && hasGeminiKey) {
+    try {
+      const searchPrompt = `Search today's latest Gujarat APMC mandi rates in INR per 20 Kg (1 Maund) for:
+Yards: Vyara APMC (Tapi), Buhari / Valod APMC (Tapi), and Surat APMC.
+Commodities: Paddy (Dangar / Rice), Sesame (Tal / Til), and Lady's Finger (Bhinda / Okra).
+
+Return ONLY a JSON object (no markdown commentary) matching this exact structure (convert quintal rates to per 20kg by dividing by 5 if sources quote per quintal):
+{
+  "vyara": { "crops": [ { "commodityKey": "paddy", "minPrice": 445, "maxPrice": 540, "modalPrice": 498, "changeInr": 15, "changePct": 3.1, "trend": "up" }, { "commodityKey": "sesame", "minPrice": 2380, "maxPrice": 2790, "modalPrice": 2610, "changeInr": 40, "changePct": 1.6, "trend": "up" }, { "commodityKey": "ladysfinger", "minPrice": 560, "maxPrice": 920, "modalPrice": 740, "changeInr": -15, "changePct": -2.0, "trend": "down" } ] },
+  "buhari": { "crops": [...] },
+  "surat": { "crops": [...] }
+}`;
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: searchPrompt,
+        config: {
+          tools: [{ googleSearch: {} }]
+        }
+      });
+
+      const rawText = (response.text || '').trim();
+      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+      const parsedOverrides = jsonMatch ? JSON.parse(jsonMatch[0]) : null;
+
+      const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+      const sourceLinks = chunks
+        .map((c: any) => c?.web)
+        .filter((w: any) => w?.uri)
+        .slice(0, 4)
+        .map((w: any) => ({ title: String(w.title || w.uri), url: String(w.uri) }));
+
+      const updatedYards = buildApmcYardsData(istTimeStr, parsedOverrides);
+      apmcCache.apmcYards = updatedYards;
+      apmcCache.apmcSource = 'gemini_google_search';
+      apmcCache.apmcSourceLabel = 'Live APMC Search (Google Grounding)';
+      apmcCache.apmcSources = sourceLinks;
+      apmcCache.expiresAt = Date.now() + 15 * 60 * 1000;
+
+      return res.json({
+        success: true,
+        apmcYards: apmcCache.apmcYards,
+        apmcSource: apmcCache.apmcSource,
+        apmcSourceLabel: apmcCache.apmcSourceLabel,
+        apmcSources: apmcCache.apmcSources
+      });
+    } catch (err: any) {
+      console.warn('APMC live Google Search grounding error:', err?.message || err);
+    }
+  }
+
+  // Transparent benchmark response when Gemini key is absent or ungrounded refresh requested
+  apmcCache.apmcYards = buildApmcYardsData(istTimeStr);
+  apmcCache.apmcSource = 'benchmark_reference';
+  apmcCache.apmcSourceLabel = hasGeminiKey
+    ? 'South Gujarat Seasonal Reference (Click Live Search to Ground)'
+    : 'South Gujarat Seasonal Reference (Add GEMINI_API_KEY in Secrets for Live Web Grounding)';
+  apmcCache.apmcSources = [];
+  apmcCache.expiresAt = Date.now() + 10 * 60 * 1000;
+
+  return res.json({
+    success: true,
+    noticeGu: liveSearch && !hasGeminiKey
+      ? 'લાઈવ વેબ સર્ચ ગ્રાઉન્ડિંગ માટે Settings > Secrets માં ફ્રી GEMINI_API_KEY ઉમેરો; હાલ દક્ષિણ ગુજરાતના સંદર્ભ ભાવ બતાવવામાં આવ્યા છે.'
+      : undefined,
+    apmcYards: apmcCache.apmcYards,
+    apmcSource: apmcCache.apmcSource,
+    apmcSourceLabel: apmcCache.apmcSourceLabel,
+    apmcSources: apmcCache.apmcSources
   });
 });
 
@@ -2332,9 +2269,11 @@ app.post('/api/studio/ai-video/chatgpt', async (req, res) => {
     scriptGujarati = '',
     location = 'વાલોડ, તાપી',
     aspectRatio = '16:9',
+    durationSeconds = 65,
     mode = 'auto', // 'auto' | 'free_prompt' | 'gemini_api'
     customScriptFromChatGPT = ''
   } = req.body || {};
+  const slideDuration = Math.max(5, Math.round((Number(durationSeconds) || 65) / 4));
 
   const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
   const hasGeminiKey = Boolean(geminiKey && geminiKey !== 'MY_GEMINI_API_KEY');
@@ -2409,7 +2348,7 @@ Return JSON with:
           captionGu: s.captionGu || '🔴 ChatGPT x Gemini વોઇસ ઓફ વાલોડ',
           visualTheme: s.visualTheme || (idx === 0 ? 'newsroom' : 'infrastructure'),
           visualLabelGu: s.visualLabelGu || `ChatGPT સ્ક્રિપ્ટ દ્રશ્ય #${idx + 1} • ${location}`,
-          durationSec: 16
+          durationSec: slideDuration
         }));
 
         let audioWavBase64: string | null = null;
@@ -2486,7 +2425,7 @@ Return JSON with:
       captionGu: idx === 0 ? '🔴 ChatGPT x વોઇસ ઓફ વાલોડ' : (titleGujarati || 'બ્રેકિંગ ન્યૂઝ').slice(0, 44),
       visualTheme: idx === 0 ? 'newsroom' : 'infrastructure',
       visualLabelGu: `ChatGPT સ્ક્રિપ્ટ દ્રશ્ય #${idx + 1} • ${location}`,
-      durationSec: 16
+      durationSec: slideDuration
     }));
 
     return res.json({
@@ -2598,7 +2537,7 @@ Return strictly valid JSON with:
         captionGu: s.captionGu || '🔴 Gemini x વોઇસ ઓફ વાલોડ',
         visualTheme: s.visualTheme || (idx === 0 ? 'newsroom' : 'infrastructure'),
         visualLabelGu: s.visualLabelGu || `Gemini દ્રશ્ય #${idx + 1} • ${location}`,
-        durationSec: 16
+        durationSec: slideDuration
       }));
 
       return res.json({
@@ -2897,6 +2836,266 @@ app.get('/api/studio/ai-video/render/:renderId', (req, res) => {
   res.setHeader('Content-Type', 'video/mp4');
   res.setHeader('Content-Disposition', `inline; filename="VoiceOfValod_Studio_${safeId}.mp4"`);
   return fs.createReadStream(outPath).pipe(res);
+});
+
+// 3r-ter. API: Money Printer Turbo — Automated High-RPM Viral Video & Revenue Content Factory (Free-Tier Gemini)
+app.post('/api/studio/money-printer-turbo', async (req, res) => {
+  const {
+    topicOrKeyword = 'વાલોડ અને તાપી બિઝનેસ & ખેડૂત સમાચાર',
+    monetizationTrack = 'youtube_shorts_cpm', // 'youtube_shorts_cpm' | 'zentrix_client_promo' | 'local_sponsor_spot'
+    aspectRatio = '9:16',
+    durationSeconds = 30,
+    languageMode = 'gujarati', // 'gujarati' | 'bilingual' | 'english'
+    mode = 'gemini_turbo', // 'gemini_turbo' | 'template_quick'
+    generateAudio = true
+  } = req.body || {};
+
+  const targetDuration = Math.min(90, Math.max(15, Number(durationSeconds) || 30));
+  const slideDuration = Math.max(4, Math.round(targetDuration / 4));
+  const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const hasGeminiKey = Boolean(geminiKey && geminiKey !== 'MY_GEMINI_API_KEY');
+
+  // If user chose local preset template mode (no Gemini AI claimed)
+  if (mode === 'template_quick') {
+    const cleanTopic = String(topicOrKeyword || 'વાલોડ અને તાપી લોકલ સમાચાર').trim();
+    const isEn = languageMode === 'english';
+    const slides = [
+      {
+        id: 1,
+        paragraphGu: isEn
+          ? `Breaking Update: ${cleanTopic} — here is why everyone in South Gujarat is talking about this right now.`
+          : `ધ્યાન આપો! ${cleanTopic} — જાણો વાલોડ અને તાપી જિલ્લા માટે આ કેમ સૌથી મહત્વનું છે.`,
+        captionGu: isEn ? '⚡ 0–3s VIRAL HOOK' : '⚡ પ્રથમ ૩ સેકન્ડ: મુખ્ય સમાચાર',
+        visualTheme: 'newsroom',
+        visualLabelGu: 'ટર્બો હુક દ્રશ્ય #1',
+        durationSec: slideDuration
+      },
+      {
+        id: 2,
+        paragraphGu: isEn
+          ? `Key facts & local numbers around ${cleanTopic} that directly impact residents, farmers, and small businesses.`
+          : `${cleanTopic} ના મુખ્ય મુદ્દાઓ અને આંકડાકીય વિગતો, જે સ્થાનિક વેપારીઓ અને નાગરિકોને સીધો ફાયદો કરાવે છે.`,
+        captionGu: isEn ? '📊 KEY FACTS & IMPACT' : '📊 મહત્વના તથ્યો & અસર',
+        visualTheme: 'infrastructure',
+        visualLabelGu: 'માહિતી ગ્રાફિક્સ #2',
+        durationSec: slideDuration
+      },
+      {
+        id: 3,
+        paragraphGu:
+          monetizationTrack === 'zentrix_client_promo' || monetizationTrack === 'local_sponsor_spot'
+            ? (isEn
+                ? 'Grow your shop or brand online in 48 hours with Zentrix Digital & Voice of Valod Promotions.'
+                : 'તમારી દુકાન કે બિઝનેસને ૪૮ કલાકમાં ડિજિટલ બનાવો — Zentrix Digital & Voice of Valod સાથે જોડાઓ.')
+            : (isEn
+                ? 'Smart digital tools and timely local updates help our Tapi & Surat community stay ahead every day.'
+                : 'તાપી અને સુરત પંથકમાં ઝડપી પ્રગતિ માટે સમયસરની સચોટ માહિતી અને ડિજિટલ જાગૃતિ જરૂરી છે.'),
+        captionGu: monetizationTrack === 'youtube_shorts_cpm' ? '🚀 SMART INSIGHT' : '💼 ZENTRIX DIGITAL SPONSOR',
+        visualTheme: 'community',
+        visualLabelGu: 'સ્પોન્સર / કોમ્યુનિટી #3',
+        durationSec: slideDuration
+      },
+      {
+        id: 4,
+        paragraphGu: isEn
+          ? 'Follow & Subscribe to @voiceofvalod right now, and share this update on WhatsApp!'
+          : 'રોજ આવા ઉપયોગી વિડિયો જોવા હમણાં જ @voiceofvalod ને સબ્સ્ક્રાઇબ કરો અને WhatsApp પર શેર કરો!',
+        captionGu: '🔔 SUBSCRIBE @voiceofvalod',
+        visualTheme: 'newsroom',
+        visualLabelGu: 'CTA & સબ્સ્ક્રાઇબ #4',
+        durationSec: slideDuration
+      }
+    ];
+
+    const voiceoverScript = slides.map((s) => s.paragraphGu).join(' ');
+    const trackMap: Record<string, { label: string; rpm: number; cta: string }> = {
+      youtube_shorts_cpm: { label: 'YouTube AdSense & Shorts RPM', rpm: 145, cta: 'Subscribe @voiceofvalod' },
+      zentrix_client_promo: { label: 'Zentrix Digital Agency Promo', rpm: 420, cta: 'WhatsApp +91 9426249922 for Website/Ads' },
+      local_sponsor_spot: { label: 'Local Business Ad Slot', rpm: 650, cta: 'Advertise on Voice of Valod' }
+    };
+    const trackMeta = trackMap[monetizationTrack] || trackMap.youtube_shorts_cpm;
+
+    return res.json({
+      success: true,
+      geminiPowered: false,
+      templateMode: true,
+      topicOrKeyword: cleanTopic,
+      aspectRatio,
+      durationSeconds: targetDuration,
+      viralHook: slides[0].paragraphGu,
+      youtubeTitle: `${cleanTopic} | Voice of Valod Turbo`.slice(0, 92),
+      youtubeDescriptionGu: `⚡ ${cleanTopic}\n\n📺 Subscribe: https://www.youtube.com/@voiceofvalod\n🚀 Digital Growth & Ads by Zentrix Digital (+91 9426249922)\n\n#VoiceOfValod #Valod #Tapi #GujaratNews #ZentrixDigital`,
+      hashtags: ['#VoiceOfValod', '#Valod', '#Tapi', '#GujaratNews', '#ZentrixDigital', '#Shorts'],
+      voiceoverScript,
+      slides,
+      monetizationPlan: {
+        trackLabel: trackMeta.label,
+        estimatedRpmInr: trackMeta.rpm,
+        bestUploadTimeIst: '07:30 PM IST (Peak Gujarat Mobile)',
+        sponsorCallout: trackMeta.cta,
+        stockKeywords: [cleanTopic, 'Valod Gujarat', 'Business Growth India', 'News Studio']
+      },
+      audioWavBase64: null,
+      audioMimeType: null
+    });
+  }
+
+  // Strictly enforce real server-side GEMINI_API_KEY when Gemini Turbo is triggered
+  if (!hasGeminiKey) {
+    return res.status(400).json({
+      success: false,
+      code: 'MISSING_GEMINI_API_KEY',
+      error: 'GEMINI_API_KEY is not configured in Settings > Secrets.',
+      messageGu: 'Gemini Turbo AI ચલાવવા માટે Settings > Secrets માં ફ્રી GEMINI_API_KEY ઉમેરો (અથવા નીચે "Quick Template Mode" વાપરો).'
+    });
+  }
+
+  try {
+    const langInstruction =
+      languageMode === 'english'
+        ? 'Write all captions, hook, narration, and slides in crisp energetic English.'
+        : languageMode === 'bilingual'
+        ? 'Write natural Gujarati with punchy English business/viral keywords where effective.'
+        : 'Write natural, high-retention Gujarati script and captions suitable for Anchor Maya.';
+
+    const prompt = `You are the Viral Growth & Monetization Producer for "Voice of Valod News" (@voiceofvalod) and "Zentrix Digital" in South Gujarat.
+Generate a complete ${targetDuration}-second Money Printer Turbo video blueprint (${aspectRatio}) for:
+Topic / Keyword: "${topicOrKeyword}"
+Monetization Track: "${monetizationTrack}"
+Language Rule: ${langInstruction}
+
+Return strictly valid JSON with:
+1. viralHook: high-retention 0-3 second opening line.
+2. youtubeTitle: viral SEO title <= 90 chars.
+3. youtubeDescriptionGu: full description with @voiceofvalod & Zentrix Digital CTA (+91 9426249922).
+4. hashtags: array of 7 high-reach hashtags.
+5. voiceoverScript: clean spoken narration (~${targetDuration <= 35 ? '65-80' : '115-135'} words, no brackets or stage cues).
+6. monetizationPlan: object with trackLabel, estimatedRpmInr (number in INR per 1k views/leads), bestUploadTimeIst, sponsorCallout, stockKeywords (array of 4 English stock visual search terms).
+7. slides: array of 4 scenes, each with paragraphGu, captionGu (<= 7 words), visualTheme ("newsroom"|"agriculture"|"infrastructure"|"weather"|"community"), visualLabelGu.`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction: 'Return strictly valid JSON following the requested schema.',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            viralHook: { type: Type.STRING },
+            youtubeTitle: { type: Type.STRING },
+            youtubeDescriptionGu: { type: Type.STRING },
+            hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+            voiceoverScript: { type: Type.STRING },
+            monetizationPlan: {
+              type: Type.OBJECT,
+              properties: {
+                trackLabel: { type: Type.STRING },
+                estimatedRpmInr: { type: Type.NUMBER },
+                bestUploadTimeIst: { type: Type.STRING },
+                sponsorCallout: { type: Type.STRING },
+                stockKeywords: { type: Type.ARRAY, items: { type: Type.STRING } }
+              }
+            },
+            slides: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  paragraphGu: { type: Type.STRING },
+                  captionGu: { type: Type.STRING },
+                  visualTheme: { type: Type.STRING },
+                  visualLabelGu: { type: Type.STRING }
+                }
+              }
+            }
+          }
+        }
+      }
+    });
+
+    const parsed = JSON.parse((response.text || '{}').trim());
+    const slides = (Array.isArray(parsed.slides) ? parsed.slides : []).slice(0, 4).map((s: any, idx: number) => ({
+      id: idx + 1,
+      paragraphGu: s.paragraphGu || String(topicOrKeyword),
+      captionGu: s.captionGu || '⚡ ટર્બો બુલેટિન',
+      visualTheme: s.visualTheme || (idx === 0 ? 'newsroom' : 'community'),
+      visualLabelGu: s.visualLabelGu || `ટર્બો દ્રશ્ય #${idx + 1}`,
+      durationSec: slideDuration
+    }));
+
+    let audioWavBase64: string | null = null;
+    let ttsNotice: string | null = null;
+    if (generateAudio && parsed.voiceoverScript) {
+      try {
+        const ttsResponse = await ai.models.generateContent({
+          model: 'gemini-3.8-flash-lite-tts',
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: String(parsed.voiceoverScript).slice(0, 950),
+                  speechMetadata: {
+                    style: 'Energetic, crisp, high-retention broadcast presenter voice'
+                  }
+                }
+              ]
+            }
+          ],
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: 'Kore' }
+              }
+            }
+          }
+        });
+        const inlineAudio = ttsResponse.candidates?.[0]?.content?.parts?.find(
+          (p: any) => p.inlineData?.data
+        )?.inlineData?.data;
+        if (inlineAudio) {
+          audioWavBase64 = inlineAudio;
+        }
+      } catch (ttsErr: any) {
+        ttsNotice = ttsErr?.message || 'Gemini TTS skipped; compiled with studio audio.';
+      }
+    }
+
+    return res.json({
+      success: true,
+      geminiPowered: true,
+      templateMode: false,
+      modelsUsed: audioWavBase64 ? ['gemini-4-hydrogen', 'gemini-3.8-flash-lite-tts'] : ['gemini-4-hydrogen'],
+      topicOrKeyword,
+      aspectRatio,
+      durationSeconds: targetDuration,
+      viralHook: parsed.viralHook || slides[0]?.paragraphGu || '',
+      youtubeTitle: parsed.youtubeTitle || `${topicOrKeyword} | Voice of Valod`,
+      youtubeDescriptionGu: parsed.youtubeDescriptionGu || '',
+      hashtags: Array.isArray(parsed.hashtags) ? parsed.hashtags : ['#VoiceOfValod', '#Valod', '#Tapi', '#GujaratNews'],
+      voiceoverScript: parsed.voiceoverScript || '',
+      monetizationPlan: parsed.monetizationPlan || {
+        trackLabel: monetizationTrack,
+        estimatedRpmInr: 180,
+        bestUploadTimeIst: '07:30 PM IST',
+        sponsorCallout: 'Zentrix Digital & Voice of Valod',
+        stockKeywords: [String(topicOrKeyword), 'South Gujarat', 'Business Growth']
+      },
+      slides,
+      audioWavBase64,
+      audioMimeType: audioWavBase64 ? 'audio/wav' : null,
+      ttsNotice
+    });
+  } catch (err: any) {
+    console.error('Money Printer Turbo error:', err?.message || err);
+    return res.status(502).json({
+      success: false,
+      error: err?.message || 'Money Printer Turbo Gemini API error',
+      messageGu: 'Money Printer Turbo ચલાવવામાં Gemini API ક્ષતિ આવી: ' + (err?.message || 'Error')
+    });
+  }
 });
 
 // 3s. API: Site Traffic & Visitor Analytics Tracker (persisted to /tmp/vov_traffic_stats.json)

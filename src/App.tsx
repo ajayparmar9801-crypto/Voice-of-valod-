@@ -13,6 +13,7 @@ import { CitizenReporterModal } from './components/CitizenReporterModal';
 import { OwnerApprovalDashboard } from './components/OwnerApprovalDashboard';
 import { SiteTrafficWidget } from './components/SiteTrafficWidget';
 import { ZentrixLeadModal } from './components/ZentrixLeadModal';
+import { MoneyPrinterTurbo, TurboOwnerApprovalSubmission } from './components/MoneyPrinterTurbo';
 import { INITIAL_AGENTS, SAMPLE_TOPICS } from './data/agentsData';
 import {
   AgentExecutionRecord,
@@ -497,28 +498,19 @@ export default function App() {
                   : a
               )
             );
-            // If user configured Telegram, dispatch real alert!
-            const savedToken = localStorage.getItem('ai_news_telegram_token');
-            const savedChatId = localStorage.getItem('ai_news_telegram_chatid');
-            if (savedToken && savedChatId) {
-              fetch('/api/telegram/send', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  botToken: savedToken,
-                  chatId: savedChatId,
-                  topicTitle: pipelineState.selectedTopic.titleGujarati,
-                  message: `🚨 *વોઇસ ઓફ વાલોડ ન્યૂઝ એલર્ટ: ન્યૂઝ કન્ટેન્ટ મંજૂરી માટે તૈયાર છે!*\n\n📌 *વિષય:* ${pipelineState.selectedTopic.titleGujarati}\n✅ *ફેક્ટ ચેક:* 98/100 (પ્રમાણિત અને સુરક્ષિત)\n🎬 *એન્કર માયા વિડિયો અને સ્ક્રિપ્ટ:* તૈયાર છે.\n\n👇 કૃપા કરીને વેબસાઇટમાં જઈને અથવા અહીં 'Approve' કરીને પબ્લિશ કરો.`
-                })
-              })
-                .then(r => r.json())
-                .then(tData => {
-                  if (tData.success) {
-                    addLog(`📱 Telegram Bot Alert: તમારા ફોનમાં ટેલિગ્રામ મેસેજ સફળતાપૂર્વક પહોંચી ગયો છે!`, 'success');
-                  }
-                })
-                .catch(() => {});
-            }
+            // Clear any legacy client-side credential tokens (keys disabled in code for others)
+            try {
+              [
+                'ai_news_telegram_token',
+                'ai_news_telegram_chatid',
+                'ai_news_wa_cloud_api_key',
+                'ai_news_wa_cloud_phone_id',
+                'ai_news_wa_cloud_waba_id',
+                'ai_news_wa_twilio_sid',
+                'ai_news_wa_twilio_auth_token',
+                'vov_google_oauth_client_id'
+              ].forEach((k) => localStorage.removeItem(k));
+            } catch {}
 
             // Also dispatch WhatsApp Approval Permission to +91 9426249922!
             const targetPhone = localStorage.getItem('ai_news_whatsapp_phone') || '9426249922';
@@ -722,8 +714,21 @@ export default function App() {
     setActiveTab('owner_control');
   };
 
-  const handleApproveNewsItem = (itemId: string) => {
+  const handleApproveNewsItem = (
+    itemId: string,
+    targets?: { youtube: boolean; instagram: boolean; linkedin: boolean }
+  ) => {
     const target = newsItems.find(i => i.id === itemId);
+    const resolvedTargets = targets || target?.publishTargets || {
+      youtube: true,
+      instagram: true,
+      linkedin: true
+    };
+    const publishedPlatforms: ('youtube' | 'instagram' | 'linkedin')[] = [];
+    if (resolvedTargets.youtube) publishedPlatforms.push('youtube');
+    if (resolvedTargets.instagram) publishedPlatforms.push('instagram');
+    if (resolvedTargets.linkedin) publishedPlatforms.push('linkedin');
+
     setNewsItems(prev =>
       prev.map(item =>
         item.id === itemId
@@ -731,6 +736,8 @@ export default function App() {
               ...item,
               status: 'approved',
               inYouTubeQueue: true,
+              publishTargets: resolvedTargets,
+              publishedPlatforms,
               approvedAt: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
             }
           : item
@@ -738,11 +745,128 @@ export default function App() {
     );
     setSelectedStudioItemId(itemId);
     if (target) {
-      addLog(`👑 Owner approved "${target.titleGujarati}". Live on feed & added to YouTube Video Studio queue!`, 'success');
-      if (target.id === `pipe-${pipelineState.selectedTopic.id}` && pipelineState.awaitingApproval) {
+      const platNames = publishedPlatforms.length > 0 ? publishedPlatforms.join(', ').toUpperCase() : 'FEED';
+      addLog(`👑 Owner approved "${target.titleGujarati}" -> Ready for ${platNames} & YouTube Studio!`, 'success');
+      if (
+        (target.id === `pipe-${pipelineState.selectedTopic.id}` || target.id.startsWith('turbo-')) &&
+        pipelineState.awaitingApproval
+      ) {
         handleApprovePublish();
       }
     }
+  };
+
+  const handleSubmitTurboForOwnerApproval = (submission: TurboOwnerApprovalSubmission) => {
+    const nowTime = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    const turboTopicId = `turbo-topic-${Date.now()}`;
+    const turboItemId = `turbo-pipe-${Date.now()}`;
+    const hashLine = submission.hashtags.join(' ');
+    const igCaption = `🎬 ${submission.title}\n\n${submission.viralHook}\n\n📢 Voice of Valod News (@voiceofvalod) • Powered by Zentrix Digital\n${hashLine}`;
+    const liPost = `📰 ${submission.title}\n\n${submission.viralHook}\n\n${submission.description}\n\nWatch & connect with Voice of Valod News & Zentrix Digital.\n${hashLine}`;
+
+    const turboTopic: TrendTopic = {
+      id: turboTopicId,
+      titleGujarati: submission.title,
+      titleEnglish: submission.title,
+      category: 'Money Printer Turbo',
+      viralScore: 98,
+      sourcePlatform: 'Money Printer Turbo × 12 Agents',
+      summary: submission.viralHook || submission.description,
+      sampleKeywords: submission.hashtags.map((h) => h.replace(/^#/, '')),
+      aiVerified: true,
+      location: 'વાલોડ / તાપી (Valod / Tapi)'
+    };
+
+    const turboItem: NewsFeedItem = {
+      id: turboItemId,
+      titleGujarati: submission.title,
+      titleEnglish: submission.title,
+      summaryGujarati: submission.viralHook || submission.description,
+      summaryEnglish: submission.description,
+      category: 'Money Printer Turbo',
+      location: 'વાલોડ (Valod), તાપી',
+      sourceType: 'pipeline',
+      aiConfidenceScore: 98,
+      aiVerified: true,
+      factCheckVerdictGu: `Money Printer Turbo (${submission.aspectRatio} · ${submission.durationSec}s MP4) + Agent 5 & Agent 12 દ્વારા તૈયાર. ઓનર અપ્રૂવલ માટે તૈયાર.`,
+      factCheckVerdictEn: `Compiled by Money Printer Turbo (${submission.aspectRatio} · ${submission.durationSec}s MP4) via Agents 5 & 12. Ready for Owner Approval.`,
+      status: 'pending_approval',
+      inYouTubeQueue: true,
+      createdAt: nowTime,
+      scriptGujarati: submission.description,
+      hashtags: submission.hashtags,
+      turboVideoUrl: submission.videoUrl,
+      turboAspectRatio: submission.aspectRatio,
+      turboDurationSec: submission.durationSec,
+      publishTargets: submission.targets,
+      instagramCaption: igCaption,
+      linkedinPost: liPost,
+    };
+
+    setTopics(prev => [turboTopic, ...prev]);
+    setNewsItems(prev => [turboItem, ...prev]);
+
+    setAgents(prev =>
+      prev.map(a => {
+        if (['agent-1', 'agent-2', 'agent-3', 'agent-4', 'agent-5', 'agent-8', 'agent-9', 'agent-12'].includes(a.id)) {
+          return {
+            ...a,
+            status: 'completed',
+            output:
+              a.id === 'agent-5' || a.id === 'agent-12'
+                ? {
+                    engine: 'Money Printer Turbo + FFmpeg MP4',
+                    aspectRatio: submission.aspectRatio,
+                    durationSec: submission.durationSec,
+                    publishTargets: submission.targets,
+                  }
+                : a.output
+          };
+        }
+        if (a.id === 'agent-6') {
+          return {
+            ...a,
+            status: 'awaiting_approval',
+            output: {
+              turboVideoReady: true,
+              targets: submission.targets,
+              message: 'Awaiting Owner Approval for YouTube, Instagram & LinkedIn'
+            }
+          };
+        }
+        return { ...a, status: 'idle' };
+      })
+    );
+
+    setPipelineState(prev => ({
+      ...prev,
+      selectedTopic: turboTopic,
+      isRunning: false,
+      awaitingApproval: true,
+      agentOutputs: {
+        ...prev.agentOutputs,
+        'agent-5': {
+          success: true,
+          output: {
+            moneyPrinterTurbo: {
+              aspectRatio: submission.aspectRatio,
+              durationSec: submission.durationSec,
+              title: submission.title
+            }
+          }
+        },
+        'agent-12': {
+          success: true,
+          output: {
+            engine: 'Money Printer Turbo × Anchor Maya',
+            targets: submission.targets
+          }
+        }
+      }
+    }));
+
+    addLog(`⚡ Money Printer Turbo video routed via 12 AI Agents -> Owner Approval Queue (YouTube · Instagram · LinkedIn).`, 'warn');
+    setActiveTab('owner_control');
   };
 
   const handleRejectNewsItem = (itemId: string) => {
@@ -936,6 +1060,15 @@ export default function App() {
             youtubeQueueItems={youtubeQueueItems}
             selectedApprovedItem={selectedApprovedItem}
             onSelectApprovedItem={(item) => setSelectedStudioItemId(item.id)}
+          />
+        )}
+
+        {activeTab === 'money_printer' && (
+          <MoneyPrinterTurbo
+            language={language}
+            onOpenZentrixModal={openZentrixModal}
+            onSendTopicToPipeline={(topic) => handleCustomTopicSubmit(topic)}
+            onSubmitTurboForOwnerApproval={handleSubmitTurboForOwnerApproval}
           />
         )}
 

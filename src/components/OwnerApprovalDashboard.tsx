@@ -16,14 +16,20 @@ import {
   Rocket,
   Building2,
   Phone,
-  Send
+  Send,
+  Download,
+  ExternalLink,
+  Copy
 } from 'lucide-react';
 import { Language, NewsFeedItem, ZentrixLead, ZentrixLeadService } from '../types';
 
 interface OwnerApprovalDashboardProps {
   language: Language;
   newsItems: NewsFeedItem[];
-  onApproveItem: (itemId: string) => void;
+  onApproveItem: (
+    itemId: string,
+    targets?: { youtube: boolean; instagram: boolean; linkedin: boolean }
+  ) => void;
   onRejectItem: (itemId: string) => void;
   onOpenInYouTubeStudio: (item: NewsFeedItem) => void;
   onOpenCitizenReporter: () => void;
@@ -45,6 +51,34 @@ export const OwnerApprovalDashboard: React.FC<OwnerApprovalDashboardProps> = ({
 }) => {
   const isGu = language === 'gu';
   const [filterView, setFilterView] = useState<'all' | 'pending' | 'approved' | 'leads'>('all');
+  const [targetSelections, setTargetSelections] = useState<
+    Record<string, { youtube: boolean; instagram: boolean; linkedin: boolean }>
+  >({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const getTargetsForItem = (item: NewsFeedItem) => {
+    return (
+      targetSelections[item.id] ||
+      item.publishTargets || { youtube: true, instagram: true, linkedin: true }
+    );
+  };
+
+  const toggleTargetForItem = (
+    item: NewsFeedItem,
+    platform: 'youtube' | 'instagram' | 'linkedin'
+  ) => {
+    const curr = getTargetsForItem(item);
+    setTargetSelections((prev) => ({
+      ...prev,
+      [item.id]: { ...curr, [platform]: !curr[platform] }
+    }));
+  };
+
+  const handleCopyCaptionAndNotify = (key: string, text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedId(key);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
 
   const pendingItems = newsItems.filter(i => i.status === 'pending_approval');
   const approvedItems = newsItems.filter(i => i.status === 'approved');
@@ -190,7 +224,9 @@ export const OwnerApprovalDashboard: React.FC<OwnerApprovalDashboardProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {pendingItems.map((item) => (
+              {pendingItems.map((item) => {
+                const targets = getTargetsForItem(item);
+                return (
                 <article
                   key={item.id}
                   className="bg-slate-900 border border-amber-500/40 rounded-xl p-4 space-y-3 shadow-lg flex flex-col justify-between"
@@ -200,7 +236,9 @@ export const OwnerApprovalDashboard: React.FC<OwnerApprovalDashboardProps> = ({
                     <div className="flex items-center justify-between gap-2 flex-wrap text-[11px]">
                       <div className="flex items-center gap-1.5 text-slate-400">
                         <span className="font-semibold text-amber-300">
-                          {item.sourceType === 'citizen_reporter'
+                          {item.turboVideoUrl
+                            ? (isGu ? '⚡ Money Printer Turbo × 12 Agents' : '⚡ Money Printer Turbo × 12 Agents')
+                            : item.sourceType === 'citizen_reporter'
                             ? (isGu ? 'સિટિઝન રિપોર્ટર' : 'Citizen Reporter')
                             : (isGu ? '૧૨-એજન્ટ પાઈપલાઈન' : '12-Agent Pipeline')}
                         </span>
@@ -218,6 +256,30 @@ export const OwnerApprovalDashboard: React.FC<OwnerApprovalDashboardProps> = ({
                         {item.aiConfidenceScore}% AI Verified
                       </span>
                     </div>
+
+                    {item.turboVideoUrl && (
+                      <div className="bg-black rounded-lg border border-slate-800 p-2 flex flex-col items-center gap-2">
+                        <video
+                          src={item.turboVideoUrl}
+                          controls
+                          playsInline
+                          className={`rounded bg-black ${
+                            item.turboAspectRatio === '9:16' ? 'max-h-[280px] max-w-[170px]' : 'max-h-[220px] w-full'
+                          }`}
+                        />
+                        <div className="w-full flex items-center justify-between text-[11px] text-slate-400 px-1 font-mono">
+                          <span>{item.turboAspectRatio || '9:16'} · {item.turboDurationSec || 30}s MP4</span>
+                          <a
+                            href={item.turboVideoUrl}
+                            download={`VoiceOfValod_Turbo_${item.id}.mp4`}
+                            className="text-emerald-400 hover:underline font-sans font-semibold flex items-center gap-1"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>{isGu ? 'MP4 ડાઉનલોડ' : 'Download MP4'}</span>
+                          </a>
+                        </div>
+                      </div>
+                    )}
 
                     <div className="flex gap-3 items-start">
                       {item.photoDataUrl && (
@@ -237,6 +299,34 @@ export const OwnerApprovalDashboard: React.FC<OwnerApprovalDashboardProps> = ({
                       </div>
                     </div>
 
+                    {/* Multi-Platform Owner Approval Publish Targets */}
+                    <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 space-y-1.5">
+                      <span className="text-[11px] font-semibold text-slate-300 block">
+                        {isGu ? 'પબ્લિશ કરવાના પ્લેટફોર્મ પસંદ કરો:' : 'Select Publish Targets on Approval:'}
+                      </span>
+                      <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                        {(
+                          [
+                            { id: 'youtube', label: 'YouTube', cls: 'border-red-500/50 bg-red-950/50 text-red-200' },
+                            { id: 'instagram', label: 'Instagram Reels', cls: 'border-pink-500/50 bg-pink-950/50 text-pink-200' },
+                            { id: 'linkedin', label: 'LinkedIn', cls: 'border-sky-500/50 bg-sky-950/50 text-sky-200' },
+                          ] as const
+                        ).map((pl) => (
+                          <button
+                            key={pl.id}
+                            type="button"
+                            onClick={() => toggleTargetForItem(item, pl.id)}
+                            className={`px-2 py-1.5 rounded border font-semibold flex items-center justify-center gap-1 transition ${
+                              targets[pl.id] ? pl.cls : 'border-slate-800 bg-slate-900 text-slate-500'
+                            }`}
+                          >
+                            <CheckCircle2 className={`w-3 h-3 ${targets[pl.id] ? 'opacity-100' : 'opacity-30'}`} />
+                            <span className="truncate">{pl.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
                     {/* AI Fact Check Verdict */}
                     <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-slate-300">
                       <span className="text-emerald-400 font-semibold block text-[11px] mb-0.5">
@@ -252,11 +342,15 @@ export const OwnerApprovalDashboard: React.FC<OwnerApprovalDashboardProps> = ({
                   <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => onApproveItem(item.id)}
+                      onClick={() => onApproveItem(item.id, targets)}
                       className="flex-1 min-h-[42px] px-3.5 py-2 rounded-lg bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white text-xs font-bold shadow flex items-center justify-center gap-1.5 transition"
                     >
                       <Check className="w-4 h-4" />
-                      <span>{isGu ? 'Approve & Publish (મંજૂર કરો)' : 'Approve & Publish'}</span>
+                      <span>
+                        {isGu
+                          ? 'Approve & Ready to Publish (મંજૂર કરો)'
+                          : 'Approve & Publish Selected'}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -268,7 +362,8 @@ export const OwnerApprovalDashboard: React.FC<OwnerApprovalDashboardProps> = ({
                     </button>
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -287,7 +382,14 @@ export const OwnerApprovalDashboard: React.FC<OwnerApprovalDashboardProps> = ({
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {approvedItems.map((item) => (
+            {approvedItems.map((item) => {
+              const ytMeta = `${item.titleGujarati} | Voice of Valod News\n\n${item.summaryGujarati}\n\n${(item.hashtags || ['#VoiceOfValod', '#Valod', '#Tapi']).join(' ')}`;
+              const igCaption = item.instagramCaption || `🎬 ${item.titleGujarati}\n\n${item.summaryGujarati}\n\n@voiceofvalod • Zentrix Digital\n${(item.hashtags || ['#VoiceOfValod', '#ValodReels', '#GujaratNews']).join(' ')}`;
+              const liText = item.linkedinPost || `📰 ${item.titleGujarati}\n\n${item.summaryGujarati}\n\nPowered by Voice of Valod News & Zentrix Digital\n${(item.hashtags || ['#VoiceOfValod', '#GujaratNews', '#Tapi']).join(' ')}`;
+              const ytStudioUrl = 'https://studio.youtube.com/channel/videos/upload';
+              const igUrl = 'https://www.instagram.com/';
+              const liUrl = `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(liText)}`;
+              return (
               <article
                 key={item.id}
                 className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3 shadow-lg flex flex-col justify-between"
@@ -296,7 +398,7 @@ export const OwnerApprovalDashboard: React.FC<OwnerApprovalDashboardProps> = ({
                   <div className="flex items-center justify-between gap-2 flex-wrap text-[11px]">
                     <div className="flex items-center gap-1.5 text-slate-400">
                       <span className="text-emerald-400 font-semibold">
-                        {isGu ? '● લાઈવ પબ્લિશ્ડ' : '● Live Published'}
+                        {isGu ? '● ઓનર અપ્રૂવ્ડ' : '● Owner Approved'}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>{item.location}</span>
@@ -306,6 +408,19 @@ export const OwnerApprovalDashboard: React.FC<OwnerApprovalDashboardProps> = ({
                       {item.aiConfidenceScore}% AI Verified
                     </span>
                   </div>
+
+                  {item.turboVideoUrl && (
+                    <div className="bg-black rounded-lg border border-slate-800 p-2 flex flex-col items-center gap-1.5">
+                      <video
+                        src={item.turboVideoUrl}
+                        controls
+                        playsInline
+                        className={`rounded bg-black ${
+                          item.turboAspectRatio === '9:16' ? 'max-h-[240px] max-w-[150px]' : 'max-h-[200px] w-full'
+                        }`}
+                      />
+                    </div>
+                  )}
 
                   <div className="flex gap-3 items-start">
                     {item.photoDataUrl && (
@@ -324,17 +439,72 @@ export const OwnerApprovalDashboard: React.FC<OwnerApprovalDashboardProps> = ({
                       </p>
                     </div>
                   </div>
+
+                  {/* Direct 1-Click Multi-Platform Publish Panel */}
+                  <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 space-y-2">
+                    <span className="text-[11px] font-semibold text-amber-300 block">
+                      {isGu ? '૧-ક્લિક ડાયરેક્ટ પબ્લિશ (YouTube · Instagram · LinkedIn):' : '1-Click Direct Publish Launchers (No API Keys Needed):'}
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[11px]">
+                      <a
+                        href={ytStudioUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => handleCopyCaptionAndNotify(`yt-${item.id}`, ytMeta)}
+                        className="px-2.5 py-2 rounded-lg bg-red-600/20 hover:bg-red-600/35 border border-red-500/40 text-red-200 font-bold flex items-center justify-center gap-1 transition"
+                        title="Copy YouTube metadata & open YouTube Studio Upload"
+                      >
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                        <span>{copiedId === `yt-${item.id}` ? 'Copied!' : 'YouTube Studio'}</span>
+                      </a>
+
+                      <a
+                        href={igUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => handleCopyCaptionAndNotify(`ig-${item.id}`, igCaption)}
+                        className="px-2.5 py-2 rounded-lg bg-pink-600/20 hover:bg-pink-600/35 border border-pink-500/40 text-pink-200 font-bold flex items-center justify-center gap-1 transition"
+                        title="Copy Reels caption + hashtags & open Instagram"
+                      >
+                        <Copy className="w-3 h-3 shrink-0" />
+                        <span>{copiedId === `ig-${item.id}` ? 'Caption Copied!' : 'Instagram Reels'}</span>
+                      </a>
+
+                      <a
+                        href={liUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => handleCopyCaptionAndNotify(`li-${item.id}`, liText)}
+                        className="px-2.5 py-2 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/40 text-sky-200 font-bold flex items-center justify-center gap-1 transition"
+                        title="Open pre-filled LinkedIn post composer"
+                      >
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                        <span>{copiedId === `li-${item.id}` ? 'Copied!' : 'LinkedIn Post'}</span>
+                      </a>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="pt-2.5 border-t border-slate-800 flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onOpenInYouTubeStudio(item)}
-                    className="flex-1 min-h-[42px] px-3 py-2 rounded-lg bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white text-xs font-bold shadow flex items-center justify-center gap-1.5 transition"
-                  >
-                    <Film className="w-3.5 h-3.5" />
-                    <span>{isGu ? '🎬 YouTube વિડિયો બનાવો' : '🎬 Generate YouTube Video'}</span>
-                  </button>
+                  {item.turboVideoUrl ? (
+                    <a
+                      href={item.turboVideoUrl}
+                      download={`VoiceOfValod_Turbo_${item.id}.mp4`}
+                      className="flex-1 min-h-[42px] px-3 py-2 rounded-lg bg-gradient-to-r from-amber-600 to-red-600 hover:from-amber-500 hover:to-red-500 text-white text-xs font-bold shadow flex items-center justify-center gap-1.5 transition"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{isGu ? '📥 ટર્બો MP4 ડાઉનલોડ' : '📥 Download Turbo MP4'}</span>
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onOpenInYouTubeStudio(item)}
+                      className="flex-1 min-h-[42px] px-3 py-2 rounded-lg bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white text-xs font-bold shadow flex items-center justify-center gap-1.5 transition"
+                    >
+                      <Film className="w-3.5 h-3.5" />
+                      <span>{isGu ? '🎬 YouTube વિડિયો બનાવો' : '🎬 Generate YouTube Video'}</span>
+                    </button>
+                  )}
 
                   <a
                     href={buildWhatsAppShareLink(item)}
@@ -348,7 +518,8 @@ export const OwnerApprovalDashboard: React.FC<OwnerApprovalDashboardProps> = ({
                   </a>
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

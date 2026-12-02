@@ -39,14 +39,26 @@ export const IntegrationSettings: React.FC<IntegrationSettingsProps> = ({
 }) => {
   const isGu = language === 'gu';
 
-  // Telegram direct connection states
-  const [telegramBotToken, setTelegramBotToken] = useState(() => {
-    return localStorage.getItem('ai_news_telegram_token') || '8853665520:AAEOSLn4VtJTYfwAJSWzv-zJO9j8nbaiAf4';
-  });
-  const [telegramChatId, setTelegramChatId] = useState(() => {
-    return localStorage.getItem('ai_news_telegram_chatid') || '';
-  });
+  // Keys & Tokens disabled in code for external/shared users
+  const KEYS_DISABLED_FOR_OTHERS = true;
+  const [telegramBotToken, setTelegramBotToken] = useState('');
+  const [telegramChatId, setTelegramChatId] = useState('');
   const [showToken, setShowToken] = useState(false);
+
+  useEffect(() => {
+    try {
+      [
+        'ai_news_telegram_token',
+        'ai_news_telegram_chatid',
+        'ai_news_wa_cloud_api_key',
+        'ai_news_wa_cloud_phone_id',
+        'ai_news_wa_cloud_waba_id',
+        'ai_news_wa_twilio_sid',
+        'ai_news_wa_twilio_auth_token',
+        'vov_google_oauth_client_id'
+      ].forEach((k) => localStorage.removeItem(k));
+    } catch {}
+  }, []);
   const [isTestingTelegram, setIsTestingTelegram] = useState(false);
   const [telegramResult, setTelegramResult] = useState<any>(null);
   const [isVerifyingConnection, setIsVerifyingConnection] = useState(false);
@@ -237,28 +249,16 @@ export const IntegrationSettings: React.FC<IntegrationSettingsProps> = ({
     handleTestYtUpload();
   };
 
-  // WhatsApp API Credentials & Owner Approval State
+  // WhatsApp API Credentials & Owner Approval State (keys disabled in code for others)
   const [whatsappPhone, setWhatsappPhone] = useState(() => {
     return localStorage.getItem('ai_news_whatsapp_phone') || '9426249922';
   });
-  const [waProvider, setWaProvider] = useState<'cloud_api' | 'twilio'>(() => {
-    return (localStorage.getItem('ai_news_wa_provider') as any) || 'cloud_api';
-  });
-  const [waCloudApiKey, setWaCloudApiKey] = useState(() => {
-    return localStorage.getItem('ai_news_wa_cloud_api_key') || 'EAAG9...EAAZB';
-  });
-  const [waCloudPhoneId, setWaCloudPhoneId] = useState(() => {
-    return localStorage.getItem('ai_news_wa_cloud_phone_id') || '104829182749102';
-  });
-  const [waCloudWabaId, setWaCloudWabaId] = useState(() => {
-    return localStorage.getItem('ai_news_wa_cloud_waba_id') || '294819401827391';
-  });
-  const [waTwilioSid, setWaTwilioSid] = useState(() => {
-    return localStorage.getItem('ai_news_wa_twilio_sid') || 'AC982716301827361928371928371928';
-  });
-  const [waTwilioAuthToken, setWaTwilioAuthToken] = useState(() => {
-    return localStorage.getItem('ai_news_wa_twilio_auth_token') || '';
-  });
+  const [waProvider, setWaProvider] = useState<'cloud_api' | 'twilio'>('cloud_api');
+  const [waCloudApiKey, setWaCloudApiKey] = useState('');
+  const [waCloudPhoneId, setWaCloudPhoneId] = useState('');
+  const [waCloudWabaId, setWaCloudWabaId] = useState('');
+  const [waTwilioSid, setWaTwilioSid] = useState('');
+  const [waTwilioAuthToken, setWaTwilioAuthToken] = useState('');
   const [showWaSecret, setShowWaSecret] = useState(false);
   const [isVerifyingWaCreds, setIsVerifyingWaCreds] = useState(false);
   const [waCredsResult, setWaCredsResult] = useState<any>(null);
@@ -270,40 +270,12 @@ export const IntegrationSettings: React.FC<IntegrationSettingsProps> = ({
     localStorage.setItem('ai_news_whatsapp_phone', whatsappPhone.trim());
   };
 
-  // Save and Verify WhatsApp API Credentials (Meta Cloud API / Twilio)
+  // Keys & credential verification disabled in code for others
   const handleSaveAndVerifyWaCredentials = async () => {
-    setIsVerifyingWaCreds(true);
-    setWaCredsResult(null);
-
-    localStorage.setItem('ai_news_wa_provider', waProvider);
-    localStorage.setItem('ai_news_wa_cloud_api_key', waCloudApiKey.trim());
-    localStorage.setItem('ai_news_wa_cloud_phone_id', waCloudPhoneId.trim());
-    localStorage.setItem('ai_news_wa_cloud_waba_id', waCloudWabaId.trim());
-    localStorage.setItem('ai_news_wa_twilio_sid', waTwilioSid.trim());
-    localStorage.setItem('ai_news_wa_twilio_auth_token', waTwilioAuthToken.trim());
-    localStorage.setItem('ai_news_whatsapp_phone', whatsappPhone.trim());
-
-    try {
-      const res = await fetch('/api/whatsapp/verify-credentials', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          provider: waProvider,
-          apiKey: waCloudApiKey.trim(),
-          phoneNumberId: waCloudPhoneId.trim(),
-          wabaId: waCloudWabaId.trim(),
-          accountSid: waTwilioSid.trim(),
-          authToken: waTwilioAuthToken.trim(),
-          authorizedPhone: whatsappPhone.trim()
-        })
-      });
-      const data = await res.json();
-      setWaCredsResult(data);
-    } catch (err: any) {
-      setWaCredsResult({ success: false, error: err?.message || 'Error verifying credentials' });
-    } finally {
-      setIsVerifyingWaCreds(false);
-    }
+    setWaCredsResult({
+      success: false,
+      error: 'API keys & credentials are disabled in code for external users. Configure Secrets on owner server.'
+    });
   };
 
   const handleTestWhatsapp = async () => {
@@ -330,128 +302,29 @@ export const IntegrationSettings: React.FC<IntegrationSettingsProps> = ({
     }
   };
 
-  // Save Telegram config to localStorage
-  const handleSaveTelegram = () => {
-    localStorage.setItem('ai_news_telegram_token', telegramBotToken.trim());
-    localStorage.setItem('ai_news_telegram_chatid', telegramChatId.trim());
-  };
+  const handleSaveTelegram = () => {};
 
-  // Test Connection: Verifies authorization and reachability via Telegram API
   const testConnection = async () => {
-    if (!telegramBotToken.trim()) {
-      setVerificationResult({
-        success: false,
-        authorized: false,
-        messageGu: 'કૃપા કરીને Bot Token દાખલ કરો.'
-      });
-      return;
-    }
-
-    handleSaveTelegram();
-    setIsVerifyingConnection(true);
-    setVerificationResult(null);
-
-    try {
-      const res = await fetch('/api/telegram/verify-connection', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          botToken: telegramBotToken.trim(),
-          chatId: telegramChatId.trim(),
-        })
-      });
-
-      const data = await res.json();
-      setVerificationResult(data);
-    } catch (e: any) {
-      setVerificationResult({
-        success: false,
-        authorized: false,
-        messageGu: 'સર્વર સાથે કનેક્ટ કરવામાં ક્ષતિ આવી: ' + (e?.message || '')
-      });
-    } finally {
-      setIsVerifyingConnection(false);
-    }
+    setVerificationResult({
+      success: false,
+      authorized: false,
+      messageGu: 'સુરક્ષા માટે તમામ API Keys અને Bot Tokens અન્ય યુઝર્સ માટે કોડમાં બંધ (Disabled) રાખવામાં આવ્યા છે.'
+    });
   };
 
-  // Auto-discover Chat ID via Telegram getUpdates endpoint
   const handleAutoDiscoverChatId = async () => {
-    if (!telegramBotToken.trim()) {
-      setDiscoverResult({
-        success: false,
-        found: false,
-        messageGu: 'પહેલાં Bot Token દાખલ કરો.'
-      });
-      return;
-    }
-
-    setIsDiscoveringChatId(true);
-    setDiscoverResult(null);
-
-    try {
-      const res = await fetch('/api/telegram/get-updates', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          botToken: telegramBotToken.trim()
-        })
-      });
-
-      const data = await res.json();
-      setDiscoverResult(data);
-
-      if (data.success && data.found && data.primaryChatId) {
-        setTelegramChatId(data.primaryChatId);
-        localStorage.setItem('ai_news_telegram_chatid', data.primaryChatId);
-      }
-    } catch (e: any) {
-      setDiscoverResult({
-        success: false,
-        found: false,
-        messageGu: 'getUpdates કોલમાં ક્ષતિ આવી: ' + (e?.message || '')
-      });
-    } finally {
-      setIsDiscoveringChatId(false);
-    }
+    setDiscoverResult({
+      success: false,
+      found: false,
+      messageGu: 'સુરક્ષા માટે Telegram Bot Token અને getUpdates કોડમાં બંધ (Disabled) છે.'
+    });
   };
 
-  // Real Telegram API test message
   const testTelegramReal = async () => {
-    if (!telegramBotToken.trim() || !telegramChatId.trim()) {
-      setTelegramResult({
-        success: false,
-        adviceGu: 'કૃપા કરીને Bot Token અને Chat ID બંને દાખલ કરો.'
-      });
-      return;
-    }
-
-    handleSaveTelegram();
-    setIsTestingTelegram(true);
-    setTelegramResult(null);
-
-    try {
-      const res = await fetch('/api/telegram/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          botToken: telegramBotToken.trim(),
-          chatId: telegramChatId.trim(),
-          topicTitle: customTitleGu || 'ગાંધીનગર GIFT City માં ૫૦,૦૦૦ નોકરીઓ',
-          message: `🚨 *વોઇસ ઓફ વાલોડ ન્યૂઝ - બોટ કનેક્શન સફળ!*\n\nતમારો Telegram Bot સફળતાપૂર્વક Voice of Valod News સાથે કનેક્ટ થઈ ગયો છે.\n\n📌 *વિષય:* GIFT City FinTech Hub & 50,000 Jobs\n✅ *ફેક્ટ ચેક:* 98/100 (પ્રમાણિત)\n🎬 *એન્કર માયા વિડિયો અને સ્ક્રિપ્ટ:* તૈયાર છે\n\nઆગામી વખતે જ્યારે પણ Agent 6 ન્યૂઝ બનાવશે ત્યારે તમને આ બોટ પર સીધો મેસેજ મળશે! ✨`
-        })
-      });
-
-      const data = await res.json();
-      setTelegramResult(data);
-    } catch (e: any) {
-      setTelegramResult({
-        success: false,
-        error: e?.message,
-        adviceGu: 'સર્વર કનેક્શનમાં ક્ષતિ આવી. ઈન્ટરનેટ કનેક્શન ચેક કરો.'
-      });
-    } finally {
-      setIsTestingTelegram(false);
-    }
+    setTelegramResult({
+      success: false,
+      adviceGu: 'સુરક્ષા માટે Telegram Bot API Keys કોડમાં બંધ (Disabled) રાખવામાં આવી છે.'
+    });
   };
 
   const testWebhook = async () => {
@@ -504,8 +377,8 @@ export const IntegrationSettings: React.FC<IntegrationSettingsProps> = ({
 from crewai import Agent, Task, Crew, Process
 import requests
 
-TELEGRAM_BOT_TOKEN = "${telegramBotToken || 'YOUR_BOT_TOKEN'}"
-TELEGRAM_CHAT_ID = "${telegramChatId || 'YOUR_CHAT_ID'}"
+TELEGRAM_BOT_TOKEN = "DISABLED_IN_CODE_USE_ENV_SECRET"
+TELEGRAM_CHAT_ID = "DISABLED_IN_CODE_USE_ENV_SECRET"
 
 def send_telegram_approval(topic_title, fact_score):
     """Agent 6: Communicator alert function"""
@@ -556,9 +429,9 @@ crew.kickoff()`;
   };
 
   const copyCurl = () => {
-    const curlCommand = `curl -X POST "https://api.telegram.org/bot${telegramBotToken || '<YOUR_BOT_TOKEN>'}/sendMessage" \\
+    const curlCommand = `curl -X POST "https://api.telegram.org/bot<DISABLED_USE_OWNER_SECRET>/sendMessage" \\
   -H "Content-Type: application/json" \\
-  -d '{"chat_id": "${telegramChatId || '<YOUR_CHAT_ID>'}", "text": "AI સમાચાર એલર્ટ: ટેસ્ટ સફળ!"}'`;
+  -d '{"chat_id": "<YOUR_CHAT_ID>", "text": "AI સમાચાર એલર્ટ: ટેસ્ટ સફળ!"}'`;
     navigator.clipboard.writeText(curlCommand);
     setCopiedCurl(true);
     setTimeout(() => setCopiedCurl(false), 2000);
@@ -717,54 +590,41 @@ crew.kickoff()`;
               </div>
             </div>
 
-            {/* Diagnostic Action Buttons */}
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              {/* Button 1: Check Connection */}
+            {/* Diagnostic Action Buttons (OAuth / Token controls disabled in code for others) */}
+            <div className="p-2.5 rounded-lg bg-slate-900 border border-amber-500/30 text-[11px] text-amber-300 flex items-center gap-2">
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {isGu
+                  ? 'સુરક્ષા નિયમ: તમામ OAuth Tokens અને API Keys અન્ય યુઝર્સ માટે કોડમાં બંધ (Disabled) છે.'
+                  : 'Security Lock: All OAuth tokens & API credential actions are disabled in code for external users.'}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 pt-1 opacity-60">
               <button
                 type="button"
-                onClick={handleVerifyYtConnection}
-                disabled={isVerifyingYt}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition active:scale-95 disabled:opacity-50"
+                disabled={KEYS_DISABLED_FOR_OTHERS || isVerifyingYt}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 text-slate-400 border border-slate-700 text-xs font-semibold cursor-not-allowed"
               >
-                <CheckCircle2 className={`w-3.5 h-3.5 text-sky-400 ${isVerifyingYt ? 'animate-spin' : ''}`} />
-                <span>{isVerifyingYt ? 'ચકાસી રહ્યું છે...' : isGu ? '🔍 Check Connection' : 'Check API Connection'}</span>
+                <Lock className="w-3.5 h-3.5" />
+                <span>{isGu ? '🔍 Check Connection (Disabled)' : 'Check API Connection (Disabled)'}</span>
               </button>
 
-              {/* Button 2: Refresh OAuth Token */}
               <button
                 type="button"
-                onClick={handleRefreshYtToken}
-                disabled={isRefreshingYt}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white text-xs font-bold shadow-lg shadow-emerald-600/20 transition active:scale-95 disabled:opacity-50"
+                disabled={KEYS_DISABLED_FOR_OTHERS || isRefreshingYt}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 text-slate-400 border border-slate-700 text-xs font-bold cursor-not-allowed"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingYt ? 'animate-spin' : ''}`} />
-                <span>{isRefreshingYt ? 'ટોકન રીફ્રેશ થઈ રહ્યું છે...' : isGu ? '🔄 Refresh OAuth Token' : '🔄 Refresh OAuth Token'}</span>
+                <Lock className="w-3.5 h-3.5" />
+                <span>{isGu ? 'Refresh OAuth Token (Disabled)' : 'Refresh OAuth Token (Disabled)'}</span>
               </button>
 
-              {/* Button 3: Test Real Upload */}
               <button
                 type="button"
-                onClick={handleTestYtUpload}
-                disabled={isTestingYtUpload}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600/30 hover:bg-red-600/50 text-red-200 border border-red-500/50 text-xs font-bold transition active:scale-95 disabled:opacity-50"
+                disabled={KEYS_DISABLED_FOR_OTHERS || isTestingYtUpload}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 text-slate-400 border border-slate-700 text-xs font-bold cursor-not-allowed"
               >
-                <Sparkles className="w-3.5 h-3.5 text-red-400" />
-                <span>{isTestingYtUpload ? 'અપલોડ થઈ રહ્યું છે...' : isGu ? '▶️ Test Video Upload' : '▶️ Test Video Upload'}</span>
-              </button>
-
-              {/* Button 4: Simulate Failure (to test error flow & recovery) */}
-              <button
-                type="button"
-                onClick={handleToggleSimulateFailure}
-                className={`ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono transition border ${
-                  isSimulatingYtFailure
-                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                    : 'bg-slate-900 text-slate-400 border-slate-800 hover:border-slate-700'
-                }`}
-                title="Simulate token expiration to test error handling and recovery"
-              >
-                <AlertTriangle className="w-3.5 h-3.5" />
-                <span>{isSimulatingYtFailure ? '🧪 401 Failure Active (Simulated)' : '🧪 Simulate Token Expire'}</span>
+                <Lock className="w-3.5 h-3.5" />
+                <span>{isGu ? 'Test Video Upload (Disabled)' : 'Test Video Upload (Disabled)'}</span>
               </button>
             </div>
 
@@ -1022,113 +882,102 @@ crew.kickoff()`;
               </label>
             </div>
 
-            {/* Inputs Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+            {/* Inputs Grid (All API keys disabled in code for others) */}
+            <div className="p-2.5 rounded-lg bg-slate-900 border border-amber-500/30 text-[11px] text-amber-300 flex items-center gap-2">
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {isGu
+                  ? 'સુરક્ષા માટે WhatsApp API Keys અને Auth Tokens કોડમાં અન્ય યુઝર્સ માટે બંધ (Disabled) છે.'
+                  : 'All WhatsApp API Keys & Auth Tokens are disabled in code for external users.'}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 opacity-60">
               {waProvider === 'cloud_api' ? (
                 <>
                   <div className="sm:col-span-1">
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-[11px] font-semibold text-slate-300">
-                        Permanent API Token / Key:
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setShowWaSecret(!showWaSecret)}
-                        className="text-[10px] text-slate-400 hover:text-emerald-400 flex items-center gap-0.5"
-                      >
-                        {showWaSecret ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                        <span>{showWaSecret ? 'Hide' : 'Show'}</span>
-                      </button>
-                    </div>
+                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                      Permanent API Token / Key (Disabled):
+                    </label>
                     <input
-                      type={showWaSecret ? 'text' : 'password'}
-                      value={waCloudApiKey}
-                      onChange={(e) => setWaCloudApiKey(e.target.value)}
-                      placeholder="EAAG9...EAAZB"
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+                      type="password"
+                      value=""
+                      disabled
+                      readOnly
+                      placeholder="Disabled in code for others"
+                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-500 font-mono cursor-not-allowed"
                     />
-                    <span className="text-[9px] text-slate-500 mt-0.5 block">developers.facebook.com System Token</span>
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
-                      Phone Number ID:
+                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                      Phone Number ID (Disabled):
                     </label>
                     <input
                       type="text"
-                      value={waCloudPhoneId}
-                      onChange={(e) => setWaCloudPhoneId(e.target.value)}
-                      placeholder="104829182749102"
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+                      value=""
+                      disabled
+                      readOnly
+                      placeholder="Disabled in code for others"
+                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-500 font-mono cursor-not-allowed"
                     />
-                    <span className="text-[9px] text-slate-500 mt-0.5 block">WhatsApp Sending Phone ID</span>
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
-                      WABA Account ID:
+                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                      WABA Account ID (Disabled):
                     </label>
                     <input
                       type="text"
-                      value={waCloudWabaId}
-                      onChange={(e) => setWaCloudWabaId(e.target.value)}
-                      placeholder="294819401827391"
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+                      value=""
+                      disabled
+                      readOnly
+                      placeholder="Disabled in code for others"
+                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-500 font-mono cursor-not-allowed"
                     />
-                    <span className="text-[9px] text-slate-500 mt-0.5 block">Business Manager Account ID</span>
                   </div>
                 </>
               ) : (
                 <>
                   <div className="sm:col-span-1">
-                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
-                      Twilio Account SID:
+                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                      Twilio Account SID (Disabled):
                     </label>
                     <input
                       type="text"
-                      value={waTwilioSid}
-                      onChange={(e) => setWaTwilioSid(e.target.value)}
-                      placeholder="AC9827..."
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
-                    />
-                    <span className="text-[9px] text-slate-500 mt-0.5 block">Twilio Console Account SID</span>
-                  </div>
-
-                  <div className="sm:col-span-1">
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-[11px] font-semibold text-slate-300">
-                        Twilio Auth Token:
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setShowWaSecret(!showWaSecret)}
-                        className="text-[10px] text-slate-400 hover:text-emerald-400 flex items-center gap-0.5"
-                      >
-                        {showWaSecret ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                        <span>{showWaSecret ? 'Hide' : 'Show'}</span>
-                      </button>
-                    </div>
-                    <input
-                      type={showWaSecret ? 'text' : 'password'}
-                      value={waTwilioAuthToken}
-                      onChange={(e) => setWaTwilioAuthToken(e.target.value)}
-                      placeholder="38af89b..."
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
-                    />
-                    <span className="text-[9px] text-slate-500 mt-0.5 block">Primary Secret Auth Token</span>
-                  </div>
-
-                  <div className="sm:col-span-1">
-                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
-                      Sender WhatsApp:
-                    </label>
-                    <input
-                      type="text"
-                      defaultValue="whatsapp:+14155238886"
+                      value=""
+                      disabled
                       readOnly
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900/70 border border-slate-800 text-xs text-slate-400 font-mono"
+                      placeholder="Disabled in code for others"
+                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-500 font-mono cursor-not-allowed"
                     />
-                    <span className="text-[9px] text-slate-500 mt-0.5 block">Twilio Sandbox / Approved Sender</span>
+                  </div>
+
+                  <div className="sm:col-span-1">
+                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                      Twilio Auth Token (Disabled):
+                    </label>
+                    <input
+                      type="password"
+                      value=""
+                      disabled
+                      readOnly
+                      placeholder="Disabled in code for others"
+                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-500 font-mono cursor-not-allowed"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-1">
+                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                      Sender WhatsApp (Disabled):
+                    </label>
+                    <input
+                      type="text"
+                      value=""
+                      disabled
+                      readOnly
+                      placeholder="Disabled in code for others"
+                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-500 font-mono cursor-not-allowed"
+                    />
                   </div>
                 </>
               )}
@@ -1154,12 +1003,11 @@ crew.kickoff()`;
 
               <button
                 type="button"
-                onClick={handleSaveAndVerifyWaCredentials}
-                disabled={isVerifyingWaCreds}
-                className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg shadow-emerald-600/30 transition active:scale-95 disabled:opacity-50"
+                disabled
+                className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-slate-800 text-slate-400 font-bold text-xs border border-slate-700 cursor-not-allowed"
               >
-                <CheckCircle2 className={`w-3.5 h-3.5 ${isVerifyingWaCreds ? 'animate-spin' : ''}`} />
-                <span>{isVerifyingWaCreds ? 'ચકાસણી થઈ રહી છે...' : isGu ? '💾 ક્રેડેન્શિયલ્સ સેવ & ચકાસો' : 'Save & Verify Credentials'}</span>
+                <Lock className="w-3.5 h-3.5" />
+                <span>{isGu ? 'API Keys Disabled (Owner Secrets Only)' : 'API Keys Disabled'}</span>
               </button>
             </div>
 
@@ -1408,202 +1256,63 @@ crew.kickoff()`;
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-slate-300">
               {/* Step 1 */}
               <div className="bg-slate-900/90 p-3 rounded-lg border border-slate-800 space-y-1">
-                <span className="text-[10px] font-bold text-sky-400 uppercase">પગલું ૧: Bot Token ક્યાંથી લેવો?</span>
+                <span className="text-[10px] font-bold text-amber-400 uppercase">પગલું ૧: સુરક્ષા નોંધ (Keys Disabled)</span>
                 <p className="text-[11px] text-slate-300 leading-relaxed font-['Noto_Sans_Gujarati',sans-serif]">
-                  તમારા સ્ક્રીનશોટ મુજબ તમારો બોટ <b>@VoiceOfValodNewsBot</b> નો Token <code className="text-amber-300 bg-slate-950 px-1 py-0.5 rounded font-mono">8853665520:AAEOSLn4VtJTYfwAJSWzv-zJO9j8nbaiAf4</code> છે, જે નીચે પહેલેથી દાખલ કરી દેવાયો છે.
+                  અન્ય યુઝર્સ માટે સુરક્ષાના ભાગરૂપે તમામ Bot Tokens અને API Keys કોડમાં બંધ (Disabled) રાખવામાં આવ્યા છે.
                 </p>
               </div>
 
               {/* Step 2 */}
               <div className="bg-slate-900/90 p-3 rounded-lg border border-slate-800 space-y-2">
-                <span className="text-[10px] font-bold text-sky-400 uppercase">પગલું ૨: Chat ID કેવી રીતે જાણવો?</span>
+                <span className="text-[10px] font-bold text-sky-400 uppercase">પગલું ૨: Chat ID સુરક્ષા</span>
                 <p className="text-[11px] text-slate-300 leading-relaxed font-['Noto_Sans_Gujarati',sans-serif]">
-                  Chat ID એ તમારો પોતાનો Telegram ID છે. નીચેના બટન પર ક્લિક કરો અથવા ટેલિગ્રામમાં <b>@userinfobot</b> ખોલી <b>/start</b> દબાવો:
+                  ફક્ત ઓનર સર્વર Secrets દ્વારા જ બોટ કનેક્શન સક્રિય કરી શકાય છે.
                 </p>
-                <a
-                  href="https://t.me/userinfobot"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600/30 hover:bg-sky-600/50 text-sky-300 border border-sky-500/40 text-[11px] font-semibold transition"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>👉 અહીં ક્લિક કરી Chat ID મેળવો (@userinfobot)</span>
-                </a>
-              </div>
-
-              {/* Step 3 - Most Important! */}
-              <div className="bg-slate-900/90 p-3.5 rounded-lg border border-amber-500/40 space-y-2 md:col-span-2">
-                <span className="text-[10px] font-bold text-amber-400 uppercase flex items-center gap-1">
-                  ⚠️ પગલું ૩: સૌથી મહત્વનું પગલું (નહિતર Telegram એરર આપશે!)
-                </span>
-                <p className="text-[11px] text-amber-200/90 leading-relaxed font-['Noto_Sans_Gujarati',sans-serif]">
-                  તમારા બનાવેલા બોટ <b>@VoiceOfValodNewsBot</b> માં જઈને નીચે <b>"/start"</b> બટન પર જરૂરથી ક્લિક કરો!
-                  જ્યાં સુધી તમે બોટને એકવાર /start ના કરો ત્યાં સુધી ટેલિગ્રામ સુરક્ષા નિયમ મુજબ બોટ તમને મેસેજ મોકલી શકતો નથી.
-                </p>
-                <a
-                  href="https://t.me/VoiceOfValodNewsBot"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition shadow"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>👉 અહીં ક્લિક કરી તમારા બોટને /start કરો (t.me/VoiceOfValodNewsBot)</span>
-                </a>
               </div>
             </div>
           </div>
         )}
 
-        {/* The Connection Form */}
+        {/* The Connection Form (Disabled in code for external users) */}
         <div className="mt-5 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Input 1: Bot Token */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-semibold text-slate-200 flex items-center gap-1">
-                  <span>Telegram Bot Token:</span>
-                  <span className="text-red-400">*</span>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setShowToken(!showToken)}
-                  className="text-[11px] text-slate-400 hover:text-sky-400 flex items-center gap-1"
-                >
-                  {showToken ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                  <span>{showToken ? 'Hide' : 'Show'}</span>
-                </button>
-              </div>
-              <input
-                type={showToken ? 'text' : 'password'}
-                value={telegramBotToken}
-                onChange={(e) => {
-                  setTelegramBotToken(e.target.value);
-                  localStorage.setItem('ai_news_telegram_token', e.target.value.trim());
-                }}
-                placeholder="7123456789:AAH..."
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-sky-500 font-mono tracking-wide"
-              />
-              <span className="text-[10px] text-slate-500 mt-1 block">
-                BotFather પાસેથી મળેલો ગુપ્ત API Token
-              </span>
-            </div>
-
-            {/* Input 2: Chat ID */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-semibold text-slate-200 flex items-center gap-1">
-                  <span>Telegram Chat ID:</span>
-                  <span className="text-red-400">*</span>
-                </label>
-                {/* Auto-Discover button via getUpdates */}
-                <button
-                  type="button"
-                  onClick={handleAutoDiscoverChatId}
-                  disabled={isDiscoveringChatId || !telegramBotToken}
-                  className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-300 hover:text-amber-200 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 px-2 py-0.5 rounded transition disabled:opacity-50"
-                  title="Automatically discover your Chat ID from recent messages sent to your bot"
-                >
-                  {isDiscoveringChatId ? (
-                    <RefreshCw className="w-3 h-3 animate-spin text-amber-400" />
-                  ) : (
-                    <Sparkles className="w-3 h-3 text-amber-400" />
-                  )}
-                  <span>{isGu ? '⚡ આપોઆપ શોધો (getUpdates)' : '⚡ Auto-Detect Chat ID'}</span>
-                </button>
-              </div>
-
-              <input
-                type="text"
-                value={telegramChatId}
-                onChange={(e) => {
-                  setTelegramChatId(e.target.value);
-                  localStorage.setItem('ai_news_telegram_chatid', e.target.value.trim());
-                }}
-                placeholder="e.g. 987654321 (or click '⚡ આપોઆપ શોધો')"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-sky-500 font-mono"
-              />
-
-              <div className="flex items-center justify-between mt-1 text-[10px]">
-                <span className="text-slate-500">
-                  {isGu ? 'તમારો વ્યક્તિગત ID અથવા @ચેનલ' : 'Personal ID or @channel'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowGetUpdatesGuide(!showGetUpdatesGuide)}
-                  className="text-sky-400 hover:text-sky-300 flex items-center gap-0.5 underline font-medium"
-                >
-                  <HelpCircle className="w-3 h-3" />
-                  <span>{isGu ? 'getUpdates થી ID કેવી રીતે મળે? (ગાઈડ)' : 'How getUpdates works?'}</span>
-                </button>
-              </div>
-            </div>
+          <div className="p-2.5 rounded-lg bg-slate-900 border border-amber-500/30 text-[11px] text-amber-300 flex items-center gap-2">
+            <Lock className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {isGu
+                ? 'સુરક્ષા માટે Telegram Bot Token અને API Keys અન્ય યુઝર્સ માટે કોડમાં બંધ (Disabled) છે.'
+                : 'Security Lock: Telegram Bot Token & API keys are disabled in code for external users.'}
+            </span>
           </div>
 
-          {/* getUpdates Educational Guide & Browser Link */}
-          {showGetUpdatesGuide && (
-            <div className="p-4 rounded-xl bg-slate-950 border border-amber-500/30 text-xs space-y-3 animate-fadeIn">
-              <div className="flex items-center justify-between">
-                <h5 className="font-bold text-amber-300 text-xs uppercase tracking-wider flex items-center gap-1.5">
-                  <Terminal className="w-4 h-4 text-amber-400" />
-                  <span>💡 Telegram 'getUpdates' API દ્વારા Chat ID કેવી રીતે મળે છે?</span>
-                </h5>
-                <button
-                  type="button"
-                  onClick={() => setShowGetUpdatesGuide(false)}
-                  className="text-slate-500 hover:text-slate-300 text-[10px]"
-                >
-                  ✕ બંધ કરો
-                </button>
-              </div>
-
-              <div className="text-[11px] text-slate-300 space-y-2 leading-relaxed font-['Noto_Sans_Gujarati',sans-serif]">
-                <p>
-                  <b>૧. સિદ્ધાંત:</b> જ્યારે તમે તમારા ટેલિગ્રામ બોટ (<a href="https://t.me/VoiceOfValodNewsBot" target="_blank" rel="noreferrer" className="text-sky-400 underline">@VoiceOfValodNewsBot</a>) માં જઈને <b>/start</b> અથવા <b>"Hi"</b> લખીને મોકલો છો, ત્યારે ટેલિગ્રામ તે મેસેજને બોટની અંદર સંગ્રહિત કરે છે.
-                </p>
-                <p>
-                  <b>૨. getUpdates એન્ડપોઈન્ટ:</b> જ્યારે નીચેની API URL પર વિનંતી મોકલવામાં આવે છે:
-                </p>
-                <div className="bg-slate-900 p-2.5 rounded-lg border border-slate-800 font-mono text-[10px] text-amber-300 break-all select-all">
-                  https://api.telegram.org/bot{telegramBotToken || '&lt;YOUR_BOT_TOKEN&gt;'}/getUpdates
-                </div>
-                <p>
-                  <b>૩. JSON રિસ્પોન્સ:</b> ટેલિગ્રામ આવો રિસ્પોન્સ પરત આપે છે, જેમાં <code className="text-emerald-300 font-mono">message.chat.id</code> આપોઆપ મળી જાય છે:
-                </p>
-                <pre className="bg-slate-900 p-2.5 rounded-lg border border-slate-800 font-mono text-[10px] text-slate-300 overflow-x-auto">
-{`{
-  "ok": true,
-  "result": [
-    {
-      "update_id": 98451201,
-      "message": {
-        "chat": {
-          "id": 987654321,   <--- આ તમારો Chat ID છે!
-          "first_name": "Ajay",
-          "username": "ajay_news"
-        },
-        "text": "/start"
-      }
-    }
-  ]
-}`}
-                </pre>
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <a
-                    href={`https://api.telegram.org/bot${telegramBotToken}/getUpdates`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/40 text-sky-300 border border-sky-500/40 text-[11px] font-semibold transition"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>બ્રાઉઝરમાં લાઈવ getUpdates JSON ખોલો</span>
-                  </a>
-                  <span className="text-slate-400 text-[10px]">
-                    (તમે જાતે પણ બ્રાઉઝરમાં Chat ID જોઈ શકો છો)
-                  </span>
-                </div>
-              </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 opacity-60">
+            <div>
+              <label className="text-xs font-semibold text-slate-400 block mb-1.5">
+                Telegram Bot Token (Disabled in Code):
+              </label>
+              <input
+                type="password"
+                value=""
+                disabled
+                readOnly
+                placeholder="Disabled in code for others"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-500 font-mono cursor-not-allowed"
+              />
             </div>
-          )}
+
+            <div>
+              <label className="text-xs font-semibold text-slate-400 block mb-1.5">
+                Telegram Chat ID (Disabled in Code):
+              </label>
+              <input
+                type="text"
+                value=""
+                disabled
+                readOnly
+                placeholder="Disabled in code for others"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-500 font-mono cursor-not-allowed"
+              />
+            </div>
+          </div>
 
           {/* getUpdates Auto-Discovery Feedback */}
           {discoverResult && (
@@ -1665,53 +1374,34 @@ crew.kickoff()`;
             </div>
           )}
 
-          {/* Action Buttons */}
+          {/* Action Buttons (Disabled in code for external users) */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
-            <div className="text-xs text-slate-400 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            <div className="text-xs text-amber-300 flex items-center gap-2">
+              <Lock className="w-4 h-4 text-amber-400" />
               <span>
                 {isGu
-                  ? 'ટોકન બ્રાઉઝરમાં સુરક્ષિત રીતે સેવ રહેશે (તમારા સિવાય કોઈ જોઈ શકશે નહીં).'
-                  : 'Tokens safely stored locally in browser storage.'}
+                  ? 'બોટ ટોકન અને API Keys અન્ય યુઝર્સ માટે કોડમાં બંધ (Disabled) છે.'
+                  : 'Bot tokens & API keys are disabled in code for others.'}
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Test Connection Button (Verifies Authorization via API) */}
+            <div className="flex flex-wrap items-center gap-2 opacity-60">
               <button
                 type="button"
-                onClick={testConnection}
-                disabled={isVerifyingConnection || !telegramBotToken}
-                className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 hover:text-white border border-sky-500/40 text-xs font-bold transition flex items-center justify-center gap-2 disabled:opacity-50 active:scale-95 shadow"
-                title="Verify authorization via Telegram getMe and getChat API"
+                disabled
+                className="px-4 py-2.5 rounded-xl bg-slate-800 text-slate-400 border border-slate-700 text-xs font-bold flex items-center justify-center gap-2 cursor-not-allowed"
               >
-                {isVerifyingConnection ? (
-                  <RefreshCw className="w-4 h-4 animate-spin text-sky-400" />
-                ) : (
-                  <ShieldCheck className="w-4 h-4 text-sky-400" />
-                )}
-                <span>
-                  {isGu ? 'કનેક્શન ચકાસો (Test Connection)' : 'Test Connection'}
-                </span>
+                <Lock className="w-4 h-4" />
+                <span>{isGu ? 'કનેક્શન ચકાસો (Disabled)' : 'Test Connection (Disabled)'}</span>
               </button>
 
-              {/* Send Real Alert Button */}
               <button
                 type="button"
-                onClick={testTelegramReal}
-                disabled={isTestingTelegram || !telegramBotToken || !telegramChatId}
-                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white text-xs font-bold shadow-lg shadow-sky-600/30 ring-2 ring-sky-500/30 transition flex items-center justify-center gap-2 disabled:opacity-50 active:scale-95"
+                disabled
+                className="px-5 py-2.5 rounded-xl bg-slate-800 text-slate-400 border border-slate-700 text-xs font-bold flex items-center justify-center gap-2 cursor-not-allowed"
               >
-                {isTestingTelegram ? (
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Send className="w-4 h-4" />
-                )}
-                <span>
-                  {isGu
-                    ? 'ટેસ્ટ મેસેજ મોકલો (Send Real Alert)'
-                    : 'Send Test Alert'}
-                </span>
+                <Lock className="w-4 h-4" />
+                <span>{isGu ? 'ટેસ્ટ મેસેજ (Disabled)' : 'Send Alert (Disabled)'}</span>
               </button>
             </div>
           </div>
