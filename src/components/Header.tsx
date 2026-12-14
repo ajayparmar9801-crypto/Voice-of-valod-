@@ -1,6 +1,9 @@
 import React from 'react';
-import { Play, Globe, Radio, Bell, RefreshCw, Camera, Flame, Eye } from 'lucide-react';
+import { User } from 'firebase/auth';
+import { Play, Globe, Radio, Bell, RefreshCw, Camera, Flame, Eye, FileSpreadsheet } from 'lucide-react';
 import { Language, PipelineState, SiteTrafficStats } from '../types';
+import { PWAInstallButton } from './PWAInstallButton';
+import { GoogleSignInMaterialButton } from './GoogleLoginSheetModal';
 
 interface HeaderProps {
   language: Language;
@@ -14,6 +17,11 @@ interface HeaderProps {
   pendingApprovalCount?: number;
   onOpenCitizenReporter?: () => void;
   trafficStats?: SiteTrafficStats | null;
+  googleUser?: User | null;
+  needsGoogleAuth?: boolean;
+  isGoogleLoggingIn?: boolean;
+  onGoogleSignIn?: () => void;
+  onOpenGoogleSheetModal?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -28,6 +36,11 @@ export const Header: React.FC<HeaderProps> = ({
   pendingApprovalCount = 0,
   onOpenCitizenReporter,
   trafficStats = null,
+  googleUser = null,
+  needsGoogleAuth = true,
+  isGoogleLoggingIn = false,
+  onGoogleSignIn,
+  onOpenGoogleSheetModal,
 }) => {
   const isGu = language === 'gu';
 
@@ -120,6 +133,38 @@ export const Header: React.FC<HeaderProps> = ({
                   : `Pending (${Math.max(pendingApprovalCount, pipelineState.awaitingApproval ? 1 : 0)})`}
               </span>
             </button>
+          )}
+
+          <PWAInstallButton language={language} />
+
+          {googleUser && !needsGoogleAuth ? (
+            <button
+              type="button"
+              onClick={onOpenGoogleSheetModal}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-950/70 hover:bg-emerald-900/80 text-emerald-200 border border-emerald-500/40 transition font-semibold text-[11px] shrink-0"
+              title={googleUser.email || 'Google Sheet Login Sync'}
+            >
+              {googleUser.photoURL ? (
+                <img
+                  src={googleUser.photoURL}
+                  alt={googleUser.displayName || 'User'}
+                  className="w-4 h-4 rounded-full shrink-0"
+                />
+              ) : (
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              )}
+              <span className="max-w-[130px] truncate">{googleUser.displayName || googleUser.email}</span>
+              <span className="text-emerald-400 hidden sm:inline">• Sheet</span>
+            </button>
+          ) : (
+            onGoogleSignIn && (
+              <GoogleSignInMaterialButton
+                onClick={onGoogleSignIn}
+                disabled={isGoogleLoggingIn}
+                compact
+                label={isGoogleLoggingIn ? (isGu ? 'લોગિન...' : 'Signing in...') : 'Sign in with Google'}
+              />
+            )
           )}
 
           <button

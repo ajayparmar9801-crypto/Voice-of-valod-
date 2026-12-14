@@ -13,7 +13,16 @@ import { CitizenReporterModal } from './components/CitizenReporterModal';
 import { OwnerApprovalDashboard } from './components/OwnerApprovalDashboard';
 import { SiteTrafficWidget } from './components/SiteTrafficWidget';
 import { ZentrixLeadModal } from './components/ZentrixLeadModal';
+import { User } from 'firebase/auth';
 import { MoneyPrinterTurbo, TurboOwnerApprovalSubmission } from './components/MoneyPrinterTurbo';
+import { OfflineIndicator } from './components/PWAInstallButton';
+import { GoogleLoginSheetModal } from './components/GoogleLoginSheetModal';
+import {
+  getAccessToken,
+  googleSignIn,
+  initAuth,
+  logoutGoogle,
+} from './services/googleSheetsAuth';
 import { INITIAL_AGENTS, SAMPLE_TOPICS } from './data/agentsData';
 import {
   AgentExecutionRecord,
@@ -202,6 +211,55 @@ export default function App() {
   const [zentrixLeads, setZentrixLeads] = useState<ZentrixLead[]>([]);
   const [isZentrixModalOpen, setIsZentrixModalOpen] = useState<boolean>(false);
   const [zentrixInitialService, setZentrixInitialService] = useState<ZentrixLeadService>('Website');
+
+  const [googleUser, setGoogleUser] = useState<User | null>(null);
+  const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(() => getAccessToken());
+  const [needsGoogleAuth, setNeedsGoogleAuth] = useState<boolean>(true);
+  const [isGoogleLoggingIn, setIsGoogleLoggingIn] = useState<boolean>(false);
+  const [googleAuthError, setGoogleAuthError] = useState<string | null>(null);
+  const [isGoogleSheetModalOpen, setIsGoogleSheetModalOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    const unsubscribe = initAuth(
+      (signedInUser, token) => {
+        setGoogleUser(signedInUser);
+        setGoogleAccessToken(token);
+        setNeedsGoogleAuth(false);
+      },
+      (existingUser) => {
+        setGoogleUser(existingUser);
+        setGoogleAccessToken(null);
+        setNeedsGoogleAuth(true);
+      }
+    );
+    return () => unsubscribe();
+  }, []);
+
+  const handleGoogleSignIn = async () => {
+    setIsGoogleLoggingIn(true);
+    setGoogleAuthError(null);
+    try {
+      const result = await googleSignIn();
+      setGoogleUser(result.user);
+      setGoogleAccessToken(result.accessToken);
+      setNeedsGoogleAuth(false);
+      setIsGoogleSheetModalOpen(true);
+      addLog(`🔐 Signed in with Google as ${result.user.email}. Ready to save login data to Google Sheet.`, 'success');
+    } catch (err: any) {
+      setGoogleAuthError(err?.message || 'Google Sign-In failed.');
+      setIsGoogleSheetModalOpen(true);
+    } finally {
+      setIsGoogleLoggingIn(false);
+    }
+  };
+
+  const handleGoogleSignOut = async () => {
+    await logoutGoogle();
+    setGoogleUser(null);
+    setGoogleAccessToken(null);
+    setNeedsGoogleAuth(true);
+    addLog('Signed out of Google account.', 'info');
+  };
 
   useEffect(() => {
     const onQuotaExceeded = () => setGmpQuotaExceeded(true);
@@ -972,6 +1030,11 @@ export default function App() {
         pendingApprovalCount={pendingItems.length}
         onOpenCitizenReporter={() => setIsCitizenReporterOpen(true)}
         trafficStats={trafficStats}
+        googleUser={googleUser}
+        needsGoogleAuth={needsGoogleAuth}
+        isGoogleLoggingIn={isGoogleLoggingIn}
+        onGoogleSignIn={handleGoogleSignIn}
+        onOpenGoogleSheetModal={() => setIsGoogleSheetModalOpen(true)}
       />
 
       {/* Main Body Content */}
@@ -1196,6 +1259,20 @@ export default function App() {
           </a>
         </div>
       </footer>
+      <GoogleLoginSheetModal
+        isOpen={isGoogleSheetModalOpen}
+        onClose={() => setIsGoogleSheetModalOpen(false)}
+        language={language}
+        user={googleUser}
+        accessToken={googleAccessToken}
+        needsAuth={needsGoogleAuth}
+        isLoggingIn={isGoogleLoggingIn}
+        authError={googleAuthError}
+        onSignIn={handleGoogleSignIn}
+        onSignOut={handleGoogleSignOut}
+      />
+
+      <OfflineIndicator language={language} />
     </div>
   );
 }
