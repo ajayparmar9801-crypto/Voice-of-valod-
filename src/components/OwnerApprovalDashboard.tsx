@@ -442,6 +442,17 @@ export const OwnerApprovalDashboard: React.FC<OwnerApprovalDashboardProps> = ({
 
                   {/* Direct 1-Click Multi-Platform Publish Panel */}
                   <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 space-y-2">
+                    {item.youtubeWatchUrl && (
+                      <a
+                        href={item.youtubeWatchUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full px-3 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow transition"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        <span>{isGu ? '📺 YouTube પર લાઈવ અપલોડ થયેલ વીડિયો જુઓ' : '📺 Watch Uploaded YouTube Video'}</span>
+                      </a>
+                    )}
                     <span className="text-[11px] font-semibold text-amber-300 block">
                       {isGu ? '૧-ક્લિક ડાયરેક્ટ પબ્લિશ (YouTube · Instagram · LinkedIn):' : '1-Click Direct Publish Launchers (No API Keys Needed):'}
                     </span>

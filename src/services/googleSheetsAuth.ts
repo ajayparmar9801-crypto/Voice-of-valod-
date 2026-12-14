@@ -7,6 +7,7 @@ import {
   User,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { safeParseJson } from './safeJson';
 
 export const SCOPES = ['https://www.googleapis.com/auth/spreadsheets'];
 
@@ -123,8 +124,9 @@ export async function fetchSpreadsheetMetadata(
       },
     }
   );
-  const data = await res.json();
-  if (!res.ok) {
+  const parsed = await safeParseJson(res);
+  const data = parsed.data;
+  if (!res.ok || !data) {
     if (res.status === 401) clearAccessToken();
     throw new Error(data?.error?.message || `Failed to load spreadsheet (${res.status})`);
   }
@@ -167,8 +169,9 @@ export async function createLoginSpreadsheet(
       ],
     }),
   });
-  const data = await res.json();
-  if (!res.ok) {
+  const parsed = await safeParseJson(res);
+  const data = parsed.data;
+  if (!res.ok || !data) {
     if (res.status === 401) clearAccessToken();
     throw new Error(data?.error?.message || `Failed to create spreadsheet (${res.status})`);
   }
@@ -190,7 +193,7 @@ export async function createLoginSpreadsheet(
   // Write clean header row to the brand-new sheet
   const firstTab = meta.sheets[0]?.title || 'Login Logs';
   const headerRange = encodeURIComponent(`${escapeSheetTitle(firstTab)}!A1:F1`);
-  await fetch(
+  const headerRes = await fetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
       meta.spreadsheetId
     )}/values/${headerRange}?valueInputOption=USER_ENTERED`,
@@ -207,6 +210,10 @@ export async function createLoginSpreadsheet(
       }),
     }
   );
+  if (!headerRes.ok) {
+    const hErr = (await safeParseJson(headerRes)).data || {};
+    throw new Error(hErr?.error?.message || `Failed to write sheet headers (${headerRes.status})`);
+  }
 
   return meta;
 }
@@ -227,8 +234,9 @@ export async function readSheetRows(
       },
     }
   );
-  const data = await res.json();
-  if (!res.ok) {
+  const parsed = await safeParseJson(res);
+  const data = parsed.data;
+  if (!res.ok || !data) {
     if (res.status === 401) clearAccessToken();
     throw new Error(data?.error?.message || `Failed to read rows (${res.status})`);
   }
@@ -263,7 +271,7 @@ export async function appendLoginRowToSheet(
       }
     );
     if (!headerRes.ok) {
-      const hErr = await headerRes.json().catch(() => ({}));
+      const hErr = (await safeParseJson(headerRes)).data || {};
       throw new Error(hErr?.error?.message || `Failed to initialize headers (${headerRes.status})`);
     }
   }
@@ -293,8 +301,9 @@ export async function appendLoginRowToSheet(
       }),
     }
   );
-  const data = await res.json();
-  if (!res.ok) {
+  const parsed = await safeParseJson(res);
+  const data = parsed.data;
+  if (!res.ok || !data) {
     if (res.status === 401) clearAccessToken();
     throw new Error(data?.error?.message || `Failed to append login record (${res.status})`);
   }

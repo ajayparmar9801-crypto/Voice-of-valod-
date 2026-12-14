@@ -1,6 +1,6 @@
 import React from 'react';
 import { User } from 'firebase/auth';
-import { Play, Globe, Radio, Bell, RefreshCw, Camera, Flame, Eye, FileSpreadsheet } from 'lucide-react';
+import { Play, Globe, Radio, Bell, RefreshCw, Camera, Flame, Eye, FileSpreadsheet, Settings, Zap } from 'lucide-react';
 import { Language, PipelineState, SiteTrafficStats } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
 import { GoogleSignInMaterialButton } from './GoogleLoginSheetModal';
@@ -22,6 +22,11 @@ interface HeaderProps {
   isGoogleLoggingIn?: boolean;
   onGoogleSignIn?: () => void;
   onOpenGoogleSheetModal?: () => void;
+  onOpenApiSettings?: () => void;
+  autoPilotEnabled?: boolean;
+  onToggleAutoPilot?: () => void;
+  autoPilotSecondsLeft?: number;
+  isTelegramPollingActive?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -41,8 +46,18 @@ export const Header: React.FC<HeaderProps> = ({
   isGoogleLoggingIn = false,
   onGoogleSignIn,
   onOpenGoogleSheetModal,
+  onOpenApiSettings,
+  autoPilotEnabled = false,
+  onToggleAutoPilot,
+  autoPilotSecondsLeft = 900,
+  isTelegramPollingActive = false,
 }) => {
   const isGu = language === 'gu';
+  const formatCountdown = (secs: number) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
 
   const defaultHeadlines = isGu
     ? [
@@ -137,6 +152,18 @@ export const Header: React.FC<HeaderProps> = ({
 
           <PWAInstallButton language={language} />
 
+          {onOpenApiSettings && (
+            <button
+              type="button"
+              onClick={onOpenApiSettings}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/40 transition font-bold text-[11px] shrink-0"
+              title="Configure Telegram, YouTube OAuth & Maya Photo"
+            >
+              <Settings className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="whitespace-nowrap">⚙️ API Settings</span>
+            </button>
+          )}
+
           {googleUser && !needsGoogleAuth ? (
             <button
               type="button"
@@ -206,6 +233,46 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Action buttons: 2-col responsive grid on mobile, inline flex on desktop */}
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
+          {onToggleAutoPilot && (
+            <button
+              type="button"
+              onClick={onToggleAutoPilot}
+              className={`col-span-2 sm:col-span-1 min-h-[40px] flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-bold border transition shadow-sm ${
+                autoPilotEnabled
+                  ? 'bg-emerald-600/25 hover:bg-emerald-600/35 text-emerald-200 border-emerald-500/60 ring-2 ring-emerald-500/25'
+                  : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-600'
+              }`}
+              title={
+                isGu
+                  ? 'દર ૧૫ મિનિટે ઓટોમેટિક ન્યૂઝ + વીડિયો + Telegram મંજૂરી'
+                  : 'Automatic 15-min News + Video + Telegram Approval cycle'
+              }
+            >
+              <span
+                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                  autoPilotEnabled ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'
+                }`}
+              />
+              <Zap className={`w-3.5 h-3.5 shrink-0 ${autoPilotEnabled ? 'text-emerald-300' : 'text-slate-400'}`} />
+              <span className="whitespace-nowrap">
+                {autoPilotEnabled
+                  ? `🟢 Auto-Pilot (24/7) · ${formatCountdown(autoPilotSecondsLeft)}`
+                  : '🟢 Auto-Pilot (24/7)'}
+              </span>
+            </button>
+          )}
+
+          {onOpenApiSettings && (
+            <button
+              type="button"
+              onClick={onOpenApiSettings}
+              className="min-h-[40px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 hover:text-white border border-amber-500/40 text-xs font-bold transition shadow-sm"
+            >
+              <Settings className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="whitespace-nowrap">⚙️ API Settings</span>
+            </button>
+          )}
+
           {onOpenCitizenReporter && (
             <button
               type="button"
@@ -259,6 +326,11 @@ export const Header: React.FC<HeaderProps> = ({
                 : isGu ? '૧૨-એજન્ટ સાઇકલ' : '12-Agent Cycle'}
             </span>
           </button>
+          {isTelegramPollingActive && (
+            <span className="col-span-2 sm:col-span-1 text-[10px] font-semibold text-sky-300 bg-sky-950/60 border border-sky-500/30 px-2 py-1 rounded text-center">
+              📡 TG 5s Listener ON
+            </span>
+          )}
         </div>
       </div>
 

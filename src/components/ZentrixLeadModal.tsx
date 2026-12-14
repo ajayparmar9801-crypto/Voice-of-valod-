@@ -11,6 +11,7 @@ import {
   MapPin
 } from 'lucide-react';
 import { Language, ZentrixLead, ZentrixLeadService } from '../types';
+import { safeParseJson } from '../services/safeJson';
 
 interface ZentrixLeadModalProps {
   isOpen: boolean;
@@ -83,9 +84,10 @@ export const ZentrixLeadModal: React.FC<ZentrixLeadModalProps> = ({
           service
         })
       });
-      const json = await res.json();
+      const parsed = await safeParseJson(res);
+      const json = parsed.data;
       if (!res.ok || !json?.success || !json.lead) {
-        throw new Error(json?.messageGu || json?.error || 'Could not save inquiry');
+        throw new Error(json?.messageGu || json?.error || (isGu ? 'ઇન્ક્વાયરી સેવ કરવામાં ક્ષતિ આવી' : 'Could not save inquiry'));
       }
 
       onLeadSubmitted(json.lead);

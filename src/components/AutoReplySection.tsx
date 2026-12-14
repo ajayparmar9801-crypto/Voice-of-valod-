@@ -13,6 +13,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { Language, PipelineState } from '../types';
+import { safeParseJson } from '../services/safeJson';
 
 interface AutoReplySectionProps {
   language: Language;
@@ -79,7 +80,8 @@ export const AutoReplySection: React.FC<AutoReplySectionProps> = ({
         })
       });
 
-      const data = await res.json();
+      const parsed = await safeParseJson(res);
+      const data = parsed.data;
       const generated = data?.result?.output?.simulatedEngagements?.[0] || {
         commenterName: 'તમે (Viewer)',
         avatar: '👤',

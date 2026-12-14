@@ -19,6 +19,7 @@ import {
   Share2
 } from 'lucide-react';
 import { Language, ZentrixLeadService } from '../types';
+import { safeParseJson } from '../services/safeJson';
 
 interface TurboSlide {
   id: number;
@@ -367,7 +368,8 @@ export const MoneyPrinterTurbo: React.FC<MoneyPrinterTurboProps> = ({
         height
       })
     });
-    const muxData = await muxRes.json();
+    const muxParsed = await safeParseJson(muxRes);
+    const muxData = muxParsed.data;
     if (!muxRes.ok || !muxData?.success || !muxData.downloadUrl) {
       throw new Error(muxData?.messageGu || muxData?.error || 'FFmpeg MP4 compilation failed');
     }
@@ -404,7 +406,8 @@ export const MoneyPrinterTurbo: React.FC<MoneyPrinterTurboProps> = ({
         generateAudio: runMode === 'gemini_turbo'
       })
     });
-    const data = await res.json();
+    const parsed = await safeParseJson(res);
+    const data = parsed.data;
     if (!res.ok || !data?.success) {
       throw new Error(data?.messageGu || data?.error || 'Turbo generation failed');
     }

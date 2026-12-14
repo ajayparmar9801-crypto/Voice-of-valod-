@@ -1,5 +1,10 @@
 export type Language = 'gu' | 'en';
 
+export interface GroundingSourceLink {
+  title: string;
+  url: string;
+}
+
 export interface TrendTopic {
   id: string;
   titleGujarati: string;
@@ -11,6 +16,7 @@ export interface TrendTopic {
   sampleKeywords: string[];
   aiVerified?: boolean;
   location?: string;
+  groundingSources?: GroundingSourceLink[];
 }
 
 export type NewsWorkflowStatus = 'pending_approval' | 'approved' | 'rejected';
@@ -39,6 +45,10 @@ export interface NewsFeedItem {
   turboVideoUrl?: string;
   turboAspectRatio?: '9:16' | '16:9';
   turboDurationSec?: number;
+  generatedVideoMimeType?: string;
+  groundingSources?: GroundingSourceLink[];
+  youtubeVideoId?: string;
+  youtubeWatchUrl?: string;
   publishTargets?: {
     youtube: boolean;
     instagram: boolean;

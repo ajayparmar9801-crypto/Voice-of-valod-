@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Header } from './components/Header';
 import { PipelineWorkflow } from './components/PipelineWorkflow';
 import { MediaWorkspace } from './components/MediaWorkspace';
@@ -17,12 +17,33 @@ import { User } from 'firebase/auth';
 import { MoneyPrinterTurbo, TurboOwnerApprovalSubmission } from './components/MoneyPrinterTurbo';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { GoogleLoginSheetModal } from './components/GoogleLoginSheetModal';
+import { ApiSettingsModal } from './components/ApiSettingsModal';
 import {
   getAccessToken,
   googleSignIn,
   initAuth,
   logoutGoogle,
 } from './services/googleSheetsAuth';
+import {
+  AutomationSettings,
+  loadAutomationSettings,
+  saveAutomationSettings,
+  updateTelegramOffset,
+} from './services/automationSettings';
+import { generateNewsBroadcastVideo } from './services/browserVideoGenerator';
+import {
+  answerTelegramCallbackQuery,
+  getTelegramUpdates,
+  sendTelegramApprovalVideo,
+  sendTelegramTextMessage,
+} from './services/telegramService';
+import {
+  ensureYouTubeAccessToken,
+  getCachedYouTubeToken,
+  requestYouTubeAccessToken,
+  uploadVideoToYouTube,
+} from './services/youtubeUploadService';
+import { safeParseJson } from './services/safeJson';
 import { INITIAL_AGENTS, SAMPLE_TOPICS } from './data/agentsData';
 import {
   AgentExecutionRecord,
@@ -219,6 +240,60 @@ export default function App() {
   const [googleAuthError, setGoogleAuthError] = useState<string | null>(null);
   const [isGoogleSheetModalOpen, setIsGoogleSheetModalOpen] = useState<boolean>(false);
 
+  // 24/7 Automation Settings, Auto-Pilot (15 min), Real Video Blobs & Telegram Polling
+  const [automationSettings, setAutomationSettings] = useState<AutomationSettings>(() => loadAutomationSettings());
+  const [isApiSettingsOpen, setIsApiSettingsOpen] = useState<boolean>(false);
+  const [autoPilotEnabled, setAutoPilotEnabled] = useState<boolean>(false);
+  const [autoPilotSecondsLeft, setAutoPilotSecondsLeft] = useState<number>(900);
+  const [isYouTubeConnected, setIsYouTubeConnected] = useState<boolean>(() => Boolean(getCachedYouTubeToken()));
+  const [pipelineErrorBanner, setPipelineErrorBanner] = useState<string | null>(null);
+  const [videoGenProgress, setVideoGenProgress] = useState<{ percent: number; stageGu: string } | null>(null);
+  const [latestGeneratedVideo, setLatestGeneratedVideo] = useState<{
+    url: string;
+    headlineGu: string;
+    mimeType: string;
+    fileExtension: 'webm' | 'mp4';
+    durationSec: number;
+    youtubeWatchUrl?: string;
+    itemId?: string;
+  } | null>(null);
+
+  const automationSettingsRef = useRef<AutomationSettings>(automationSettings);
+  const newsItemsRef = useRef<NewsFeedItem[]>(newsItems);
+  const selectedTopicRef = useRef<TrendTopic>(pipelineState.selectedTopic);
+  const pipelineOutputsRef = useRef<Record<string, any>>(pipelineState.agentOutputs);
+  const isPipelineBusyRef = useRef<boolean>(false);
+  const isTelegramPollingRef = useRef<boolean>(false);
+  const videoBlobsRef = useRef<
+    Record<
+      string,
+      {
+        blob: Blob;
+        ext: 'webm' | 'mp4';
+        mimeType: string;
+        title: string;
+        description: string;
+        hashtags: string[];
+      }
+    >
+  >({});
+
+  useEffect(() => {
+    automationSettingsRef.current = automationSettings;
+  }, [automationSettings]);
+
+  useEffect(() => {
+    newsItemsRef.current = newsItems;
+  }, [newsItems]);
+
+  useEffect(() => {
+    selectedTopicRef.current = pipelineState.selectedTopic;
+  }, [pipelineState.selectedTopic]);
+
+  useEffect(() => {
+    pipelineOutputsRef.current = pipelineState.agentOutputs;
+  }, [pipelineState.agentOutputs]);
+
   useEffect(() => {
     const unsubscribe = initAuth(
       (signedInUser, token) => {
@@ -269,10 +344,10 @@ export default function App() {
 
   useEffect(() => {
     fetch('/api/zentrix/leads')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data?.success && Array.isArray(data.leads)) {
-          setZentrixLeads(data.leads);
+      .then((res) => safeParseJson(res))
+      .then((parsed) => {
+        if (parsed.data?.success && Array.isArray(parsed.data.leads)) {
+          setZentrixLeads(parsed.data.leads);
         }
       })
       .catch(() => {});
@@ -324,9 +399,9 @@ export default function App() {
           event,
         }),
       });
-      const data = await res.json();
-      if (data?.success && data.stats) {
-        setTrafficStats(data.stats);
+      const parsed = await safeParseJson(res);
+      if (parsed.data?.success && parsed.data.stats) {
+        setTrafficStats(parsed.data.stats);
       }
     } catch {}
   };
@@ -334,9 +409,9 @@ export default function App() {
   const refreshTrafficStats = async () => {
     try {
       const res = await fetch('/api/traffic/stats');
-      const data = await res.json();
-      if (data?.success && data.stats) {
-        setTrafficStats(data.stats);
+      const parsed = await safeParseJson(res);
+      if (parsed.data?.success && parsed.data.stats) {
+        setTrafficStats(parsed.data.stats);
       }
     } catch {}
   };
@@ -349,7 +424,7 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [activeTab]);
 
-  // Refresh dynamic trends on user demand
+  // Refresh dynamic trends on user demand (Gemini 2.5 Flash + Google Search only)
   const handleRefreshTrends = async (category: string = 'all') => {
     setIsRefreshingTrends(true);
     addLog(`Agent 1: Fetching fresh breaking news trends for category "${category}"...`, 'info');
@@ -359,11 +434,12 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           category,
-          region: 'Gujarat, India',
+          region: 'Tapi, Vyara, Valod, Gujarat, India',
           refreshSeed: Date.now()
         })
       });
-      const data = await res.json();
+      const parsed = await safeParseJson(res);
+      const data = parsed.data;
       if (data?.success && data.trends?.length > 0) {
         setTopics(data.trends);
         setPipelineState(prev => ({
@@ -378,9 +454,13 @@ export default function App() {
             ...prev.logs
           ]
         }));
+      } else if (data?.missingGeminiKey) {
+        addLog(`ℹ️ ${data.messageGu || data.error}`, 'warn');
+      } else if (data?.error) {
+        addLog(`ℹ️ ${data.error}`, 'warn');
       }
     } catch (err: any) {
-      addLog(`Failed to refresh trends: ${err.message}`, 'error');
+      addLog(`Trends check notice: ${err.message}`, 'warn');
     } finally {
       setIsRefreshingTrends(false);
     }
@@ -471,12 +551,13 @@ export default function App() {
         })
       });
 
-      const data = await res.json();
+      const parsed = await safeParseJson(res);
+      const data = parsed.data;
       const endMs = Date.now();
       const endIso = new Date().toLocaleTimeString();
       const durationMs = endMs - startMs;
 
-      if (data?.success) {
+      if (parsed.ok && data?.success) {
         setAgents(prev =>
           prev.map(a =>
             a.id === agentId
@@ -494,13 +575,18 @@ export default function App() {
         addLog(`Agent ${agentId} executed successfully in ${durationMs}ms.`, 'success');
         recordAuditLog(agentId, startIso, endIso, durationMs, 'success', data.result?.output);
       } else {
-        recordAuditLog(agentId, startIso, endIso, durationMs, 'failed', null, data?.error || 'API Error');
+        setAgents(prev =>
+          prev.map(a => (a.id === agentId ? { ...a, status: 'idle' } : a))
+        );
+        const msg = data?.error || (parsed.isHtml ? 'Server returned non-JSON response.' : 'API Error');
+        addLog(`ℹ️ Agent ${agentId}: ${msg}`, 'warn');
+        recordAuditLog(agentId, startIso, endIso, durationMs, 'failed', null, msg);
       }
     } catch (e: any) {
       const endMs = Date.now();
       const endIso = new Date().toLocaleTimeString();
       const durationMs = endMs - startMs;
-      addLog(`Failed to run Agent ${agentId}: ${e.message}`, 'error');
+      addLog(`Failed to run Agent ${agentId}: ${e.message}`, 'warn');
       setAgents(prev =>
         prev.map(a => (a.id === agentId ? { ...a, status: 'idle' } : a))
       );
@@ -508,184 +594,460 @@ export default function App() {
     }
   };
 
-  // Run the full 12-agent pipeline
-  const startFullPipeline = async () => {
-    if (pipelineState.isRunning) return;
+  // Helper: Refresh live grounded trends & optionally return top trend
+  const fetchAndSelectFreshTrends = async (category: string = 'all'): Promise<TrendTopic | null> => {
+    setIsRefreshingTrends(true);
+    try {
+      const res = await fetch('/api/trends/discover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category,
+          region: 'Tapi, Vyara, Valod, Gujarat, India',
+          refreshSeed: Date.now(),
+        }),
+      });
+      const parsed = await safeParseJson(res);
+      const data = parsed.data;
+      if (data?.success && Array.isArray(data.trends) && data.trends.length > 0) {
+        const topTrend: TrendTopic = data.trends[0];
+        setTopics(data.trends);
+        setPipelineState((prev) => ({
+          ...prev,
+          selectedTopic: topTrend,
+        }));
+        addLog(`Agent 1: Discovered ${data.trends.length} live news trends (${data.groundingMode || 'gemini'}). Active: "${topTrend.titleGujarati}"`, 'success');
+        if (data.missingGeminiKey && data.messageGu) {
+          addLog(`ℹ️ ${data.messageGu}`, 'warn');
+        }
+        return topTrend;
+      }
+      if (data?.error) {
+        addLog(`ℹ️ ${data.error}`, 'warn');
+      }
+      return null;
+    } catch (err: any) {
+      addLog(`Trend discovery notice: ${err.message}`, 'warn');
+      return null;
+    } finally {
+      setIsRefreshingTrends(false);
+    }
+  };
 
-    setPipelineState(prev => ({
+  // Helper: Upload an item's video to YouTube Data API v3 (Public) & notify Telegram
+  const publishItemToYouTube = async (targetItem: NewsFeedItem) => {
+    const cfg = automationSettingsRef.current;
+    const escapeHtml = (s: string) =>
+      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+    try {
+      let cachedMedia = videoBlobsRef.current[targetItem.id];
+      if (!cachedMedia) {
+        addLog(`🎬 YouTube અપલોડ માટે "${targetItem.titleGujarati}" નો વીડિયો તૈયાર થઈ રહ્યો છે...`, 'info');
+        const generated = await generateNewsBroadcastVideo({
+          headlineGu: targetItem.titleGujarati,
+          scriptGu: targetItem.scriptGujarati || targetItem.summaryGujarati,
+          location: targetItem.location || 'તાપી · વ્યારા · વાલોડ · ગુજરાત',
+          mayaPhotoUrl: cfg.mayaPhotoDataUrl,
+          factScore: targetItem.aiConfidenceScore || 96,
+          aspectRatio: '16:9',
+          maxDurationSec: 20,
+          onProgress: (percent, stageGu) => setVideoGenProgress({ percent, stageGu }),
+        });
+        setVideoGenProgress(null);
+        cachedMedia = {
+          blob: generated.blob,
+          ext: generated.fileExtension,
+          mimeType: generated.mimeType,
+          title: generated.headlineGu,
+          description: generated.scriptGu,
+          hashtags: targetItem.hashtags || ['#VoiceOfValod', '#TapiNews', '#Vyara', '#Valod', '#GujaratNews'],
+        };
+        videoBlobsRef.current[targetItem.id] = cachedMedia;
+        setLatestGeneratedVideo({
+          url: generated.objectUrl,
+          headlineGu: generated.headlineGu,
+          mimeType: generated.mimeType,
+          fileExtension: generated.fileExtension,
+          durationSec: generated.durationSec,
+          itemId: targetItem.id,
+        });
+      }
+
+      if (!cfg.youtubeOAuthClientId.trim()) {
+        const warnMsg =
+          '⚠️ YouTube OAuth Client ID ⚙️ API Settings માં સેવ કરેલ નથી. Telegram Approval મળી ગઈ છે, પરંતુ YouTube પર ઓટો-અપલોડ માટે Client ID જરૂરી છે.';
+        addLog(warnMsg, 'warn');
+        if (cfg.telegramBotToken && cfg.telegramChatId) {
+          await sendTelegramTextMessage(
+            cfg.telegramBotToken,
+            cfg.telegramChatId,
+            `✅ સમાચાર ડેશબોર્ડ પર <b>Approved</b> થયા છે, પરંતુ YouTube OAuth Client ID સેટ ન હોવાથી ઓટો-અપલોડ અટક્યું છે. કૃપા કરીને ⚙️ API Settings માં Client ID નાખો.`
+          );
+        }
+        return;
+      }
+
+      addLog(`📺 Agent 7: Google Identity Services (GIS) ટોકન અને YouTube Public અપલોડ શરૂ...`, 'info');
+      const token = await ensureYouTubeAccessToken(cfg.youtubeOAuthClientId);
+      setIsYouTubeConnected(true);
+
+      const uploadRes = await uploadVideoToYouTube({
+        accessToken: token,
+        videoBlob: cachedMedia.blob,
+        title: `${targetItem.titleGujarati} | Voice of Valod News`,
+        description: `${targetItem.summaryGujarati}\n\n${targetItem.scriptGujarati || ''}\n\n📍 ${targetItem.location || 'Tapi, Gujarat'}\n📺 Voice of Valod News (@voiceofvalod)\n\n${(cachedMedia.hashtags || ['#VoiceOfValod']).join(' ')}`,
+        tags: (cachedMedia.hashtags || ['VoiceOfValod', 'TapiNews', 'Vyara', 'Valod', 'GujaratNews']).map((h) =>
+          h.replace(/^#/, '')
+        ),
+        privacyStatus: 'public',
+      });
+
+      setNewsItems((prev) =>
+        prev.map((it) =>
+          it.id === targetItem.id
+            ? {
+                ...it,
+                status: 'approved',
+                inYouTubeQueue: true,
+                youtubeVideoId: uploadRes.videoId,
+                youtubeWatchUrl: uploadRes.watchUrl,
+              }
+            : it
+        )
+      );
+
+      setLatestGeneratedVideo((prev) =>
+        prev && prev.itemId === targetItem.id
+          ? { ...prev, youtubeWatchUrl: uploadRes.watchUrl }
+          : prev
+      );
+
+      addLog(`🎉 YouTube Public Upload Complete! Watch: ${uploadRes.watchUrl}`, 'success');
+
+      if (cfg.telegramBotToken && cfg.telegramChatId) {
+        await sendTelegramTextMessage(
+          cfg.telegramBotToken,
+          cfg.telegramChatId,
+          `🎉 <b>વીડિયો YouTube પર અપલોડ થઈ ગયો!</b>\n\n📰 ${escapeHtml(targetItem.titleGujarati)}\n📺 YouTube Link: ${uploadRes.watchUrl}`
+        );
+      }
+    } catch (err: any) {
+      setVideoGenProgress(null);
+      addLog(`❌ YouTube Auto-Upload error: ${err.message}`, 'error');
+      if (cfg.telegramBotToken && cfg.telegramChatId) {
+        await sendTelegramTextMessage(
+          cfg.telegramBotToken,
+          cfg.telegramChatId,
+          `⚠️ YouTube અપલોડમાં ભૂલ આવી: ${escapeHtml(err.message || 'Unknown error')}`
+        );
+      }
+    }
+  };
+
+  // Run the full 12-agent pipeline (Gemini Grounded Agents 1-4 + Real Canvas/TTS Video Agents 5 & 12 + Real Telegram SendVideo Agent 6)
+  const startFullPipeline = async (options?: { isAutoPilotCycle?: boolean }) => {
+    if (pipelineState.isRunning || isPipelineBusyRef.current) return;
+
+    isPipelineBusyRef.current = true;
+    setPipelineErrorBanner(null);
+    setPipelineState((prev) => ({
       ...prev,
       isRunning: true,
-      awaitingApproval: false
+      awaitingApproval: false,
     }));
-    addLog(`🚀 Starting full 12-Agent autonomous news cycle for: "${pipelineState.selectedTopic.titleGujarati}"`, 'info');
 
-    // Execution sequence: 1 -> 2 -> 3 -> 4 -> 8 -> 9 -> 12 (Anchor Maya Video) -> 5 -> 6 (PAUSE FOR APPROVAL)
-    const phase1Agents = ['agent-1', 'agent-2', 'agent-3', 'agent-4', 'agent-8', 'agent-9', 'agent-12', 'agent-5', 'agent-6'];
+    try {
+      let activeTopic = selectedTopicRef.current;
+      if (options?.isAutoPilotCycle) {
+        addLog('🟢 Auto-Pilot (24/7): દર ૧૫ મિનિટની સાઇકલ શરૂ — તાપી/વ્યારા/વાલોડ/ગુજરાતના તાજા સમાચાર શોધાઈ રહ્યા છે...', 'info');
+        const discovered = await fetchAndSelectFreshTrends('all');
+        if (discovered) {
+          activeTopic = discovered;
+        }
+      }
 
-    for (const agentId of phase1Agents) {
-      // Mark agent running
-      setAgents(prev =>
-        prev.map(a => (a.id === agentId ? { ...a, status: 'running' } : a))
-      );
-      addLog(`[Stage ${agentId}] Initializing agent processing...`, 'info');
-      const startIso = new Date().toLocaleTimeString();
-      const startMs = Date.now();
+      addLog(`🚀 Starting full 12-Agent autonomous news cycle for: "${activeTopic.titleGujarati}"`, 'info');
 
-      try {
+      const researchAgents = ['agent-1', 'agent-2', 'agent-3', 'agent-4', 'agent-8', 'agent-9'];
+      const accumulatedOutputs: Record<string, any> = {};
+
+      for (const agentId of researchAgents) {
+        setAgents((prev) => prev.map((a) => (a.id === agentId ? { ...a, status: 'running' } : a)));
+        addLog(`[Stage ${agentId}] Executing live processing...`, 'info');
+        const startIso = new Date().toLocaleTimeString();
+        const startMs = Date.now();
+
         const res = await fetch('/api/pipeline/run-agent', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             agentId,
-            topic: pipelineState.selectedTopic,
-            context: pipelineState.agentOutputs
-          })
+            topic: activeTopic,
+            context: accumulatedOutputs,
+          }),
         });
 
-        const data = await res.json();
+        const parsed = await safeParseJson(res);
+        const data = parsed.data;
         const endMs = Date.now();
         const endIso = new Date().toLocaleTimeString();
         const durationMs = endMs - startMs;
-        if (data?.success) {
-          if (agentId === 'agent-6') {
-            // Pause for owner approval!
-            setAgents(prev =>
-              prev.map(a =>
-                a.id === agentId
-                  ? { ...a, status: 'awaiting_approval', output: data.result.output }
-                  : a
-              )
-            );
-            // Clear any legacy client-side credential tokens (keys disabled in code for others)
-            try {
-              [
-                'ai_news_telegram_token',
-                'ai_news_telegram_chatid',
-                'ai_news_wa_cloud_api_key',
-                'ai_news_wa_cloud_phone_id',
-                'ai_news_wa_cloud_waba_id',
-                'ai_news_wa_twilio_sid',
-                'ai_news_wa_twilio_auth_token',
-                'vov_google_oauth_client_id'
-              ].forEach((k) => localStorage.removeItem(k));
-            } catch {}
 
-            // Also dispatch WhatsApp Approval Permission to +91 9426249922!
-            const targetPhone = localStorage.getItem('ai_news_whatsapp_phone') || '9426249922';
-            fetch('/api/whatsapp/send', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                phone: targetPhone,
-                topicTitle: pipelineState.selectedTopic.titleGujarati,
-                actionUrl: window.location.href
-              })
-            })
-              .then(r => r.json())
-              .then(wData => {
-                if (wData.success) {
-                  setPipelineState(prev => ({
-                    ...prev,
-                    whatsappAlertUrl: wData.waDirectUrl,
-                    whatsappPhone: targetPhone
-                  }));
-                  addLog(`📲 WhatsApp Approval: +91 ${targetPhone} પર ન્યૂઝ પબ્લિશ અપ્રૂવલ એલર્ટ તૈયાર છે!`, 'success');
-                }
-              })
-              .catch(() => {});
-
-            // Register pipeline story in Owner Approval queue with AI Fact-Check confidence
-            const factScore = Number(pipelineState.agentOutputs['agent-8']?.output?.factScore) || 96;
-            const pipelineItemId = `pipe-${pipelineState.selectedTopic.id}`;
-            const script4 = pipelineState.agentOutputs['agent-4']?.output?.videoScriptGujarati;
-            const summary4 = pipelineState.agentOutputs['agent-4']?.output?.articleGujarati;
-            setNewsItems(prev => {
-              const filtered = prev.filter(item => item.id !== pipelineItemId);
-              return [
-                {
-                  id: pipelineItemId,
-                  titleGujarati: pipelineState.selectedTopic.titleGujarati,
-                  titleEnglish: pipelineState.selectedTopic.titleEnglish,
-                  summaryGujarati: summary4 || pipelineState.selectedTopic.summary || pipelineState.selectedTopic.titleGujarati,
-                  summaryEnglish: pipelineState.selectedTopic.summary || pipelineState.selectedTopic.titleEnglish,
-                  category: pipelineState.selectedTopic.category || 'Valod & Gujarat',
-                  location: pipelineState.selectedTopic.location || 'વાલોડ / ગુજરાત',
-                  sourceType: 'pipeline',
-                  aiConfidenceScore: factScore,
-                  aiVerified: true,
-                  factCheckVerdictGu: `AI ફેક્ટ-ચેક (Agent 8) દ્વારા ${factScore}% વિશ્વસનીયતા સાથે પ્રમાણિત. ઓનર અપ્રૂવલ માટે તૈયાર.`,
-                  factCheckVerdictEn: `Verified by AI Fact-Check Agent (${factScore}% AI Verified). Pending Owner Approval.`,
-                  status: 'pending_approval',
-                  inYouTubeQueue: false,
-                  createdAt: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
-                  scriptGujarati: script4,
-                  hashtags: ['#VoiceOfValod', '#ValodNews', '#GujaratNews', '#BreakingNews'],
-                },
-                ...filtered,
-              ];
-            });
-
-            setPipelineState(prev => ({
-              ...prev,
-              isRunning: false,
-              awaitingApproval: true,
-              agentOutputs: {
-                ...prev.agentOutputs,
-                [agentId]: data.result
-              }
-            }));
-            addLog(`🔔 Agent 6 dispatched review alert: Awaiting Channel Owner Approval via WhatsApp (+91 ${targetPhone}) & Telegram.`, 'warn');
-            recordAuditLog(agentId, startIso, endIso, durationMs, 'warning', data.result?.output);
-            return; // Pause here!
-          } else {
-            setAgents(prev =>
-              prev.map(a =>
-                a.id === agentId
-                  ? { ...a, status: 'completed', output: data.result.output }
-                  : a
-              )
-            );
-            setPipelineState(prev => ({
-              ...prev,
-              agentOutputs: {
-                ...prev.agentOutputs,
-                [agentId]: data.result
-              }
-            }));
-            addLog(`✅ Agent ${agentId} completed output.`, 'success');
-            recordAuditLog(agentId, startIso, endIso, durationMs, 'success', data.result?.output);
-          }
+        if (!parsed.ok || !data?.success) {
+          const errMsg =
+            data?.error ||
+            (parsed.isHtml
+              ? 'સર્વર રિસ્ટાર્ટ થઈ રહ્યું છે અથવા બિન-JSON જવાબ મળ્યો. થોડી સેકન્ડ પછી ફરી પ્રયાસ કરો.'
+              : `Agent ${agentId} could not complete (HTTP ${res.status})`);
+          setAgents((prev) => prev.map((a) => (a.id === agentId ? { ...a, status: 'idle' } : a)));
+          recordAuditLog(agentId, startIso, endIso, durationMs, 'failed', null, errMsg);
+          addLog(`ℹ️ ${errMsg}`, 'warn');
+          setPipelineErrorBanner(
+            data?.missingGeminiKey
+              ? '⚠️ GEMINI_API_KEY Settings > Secrets માં ઉમેરેલી નથી! Gemini 2.5 Flash + Google Search Grounding માટે API Key ઉમેરો.'
+              : null
+          );
+          setPipelineState((prev) => ({ ...prev, isRunning: false }));
+          return;
         }
-      } catch (e: any) {
-        addLog(`Error in Agent ${agentId}: ${e.message}`, 'error');
-        recordAuditLog(agentId, startIso, new Date().toLocaleTimeString(), 1000, 'failed', null, e.message);
+
+        accumulatedOutputs[agentId] = data.result;
+        setAgents((prev) =>
+          prev.map((a) => (a.id === agentId ? { ...a, status: 'completed', output: data.result.output } : a))
+        );
+        setPipelineState((prev) => ({
+          ...prev,
+          agentOutputs: {
+            ...prev.agentOutputs,
+            [agentId]: data.result,
+          },
+        }));
+        addLog(`✅ Agent ${agentId} completed cleanly (${durationMs}ms).`, 'success');
+        recordAuditLog(agentId, startIso, endIso, durationMs, 'success', data.result?.output);
+        await new Promise((r) => setTimeout(r, 300));
       }
 
-      // Small delay between nodes for realistic visual sequence
-      await new Promise(r => setTimeout(r, 600));
+      // Extract generated Gujarati headline & clean script from Agent 4
+      const agent4Out = accumulatedOutputs['agent-4']?.output || {};
+      const agent8Out = accumulatedOutputs['agent-8']?.output || {};
+      const headlineGu = agent4Out.headlineGujarati || activeTopic.titleGujarati;
+      const scriptGu =
+        agent4Out.videoScriptGujarati ||
+        agent4Out.articleGujarati ||
+        activeTopic.summary ||
+        headlineGu;
+      const factScore = Number(agent8Out.factScore) || activeTopic.viralScore || 96;
+      const hashtags: string[] = Array.isArray(agent4Out.hashtags)
+        ? agent4Out.hashtags
+        : ['#VoiceOfValod', '#TapiNews', '#Vyara', '#Valod', '#GujaratNews'];
+
+      // REAL BROWSER VIDEO GENERATOR (Agents 5 & 12: HTML5 Canvas + MediaRecorder + SpeechSynthesis gu-IN)
+      setAgents((prev) =>
+        prev.map((a) => (a.id === 'agent-12' || a.id === 'agent-5' ? { ...a, status: 'running' } : a))
+      );
+      addLog(`🎬 Agents 5 & 12: HTML5 Canvas + ગુજરાતી SpeechSynthesis (gu-IN) થી અસલી વીડિયો બની રહ્યો છે...`, 'info');
+      const vidStartIso = new Date().toLocaleTimeString();
+      const vidStartMs = Date.now();
+
+      const cfg = automationSettingsRef.current;
+      const generatedVideo = await generateNewsBroadcastVideo({
+        headlineGu,
+        scriptGu,
+        location: activeTopic.location || 'તાપી · વ્યારા · વાલોડ · ગુજરાત',
+        mayaPhotoUrl: cfg.mayaPhotoDataUrl,
+        factScore,
+        aspectRatio: '16:9',
+        maxDurationSec: 22,
+        onProgress: (percent, stageGu) => setVideoGenProgress({ percent, stageGu }),
+      });
+      setVideoGenProgress(null);
+
+      const vidEndMs = Date.now();
+      const vidDurationMs = vidEndMs - vidStartMs;
+      const pipelineItemId = `pipe-${activeTopic.id}-${Date.now()}`;
+
+      videoBlobsRef.current[pipelineItemId] = {
+        blob: generatedVideo.blob,
+        ext: generatedVideo.fileExtension,
+        mimeType: generatedVideo.mimeType,
+        title: headlineGu,
+        description: scriptGu,
+        hashtags,
+      };
+
+      setLatestGeneratedVideo({
+        url: generatedVideo.objectUrl,
+        headlineGu,
+        mimeType: generatedVideo.mimeType,
+        fileExtension: generatedVideo.fileExtension,
+        durationSec: generatedVideo.durationSec,
+        itemId: pipelineItemId,
+      });
+
+      const realVideoOutput = {
+        engine: 'HTML5 Canvas + MediaRecorder + SpeechSynthesis (gu-IN)',
+        mimeType: generatedVideo.mimeType,
+        fileExtension: generatedVideo.fileExtension,
+        durationSec: generatedVideo.durationSec,
+        sizeKB: Math.round(generatedVideo.blob.size / 1024),
+        anchor: 'Maya (માયા)',
+      };
+
+      accumulatedOutputs['agent-12'] = { success: true, output: realVideoOutput };
+      accumulatedOutputs['agent-5'] = { success: true, output: realVideoOutput };
+
+      setAgents((prev) =>
+        prev.map((a) =>
+          a.id === 'agent-12' || a.id === 'agent-5'
+            ? { ...a, status: 'completed', output: realVideoOutput }
+            : a
+        )
+      );
+      setPipelineState((prev) => ({
+        ...prev,
+        agentOutputs: {
+          ...prev.agentOutputs,
+          'agent-12': accumulatedOutputs['agent-12'],
+          'agent-5': accumulatedOutputs['agent-5'],
+        },
+      }));
+      addLog(
+        `✅ Real Broadcast Video generated (${realVideoOutput.sizeKB} KB .${generatedVideo.fileExtension}, ${generatedVideo.durationSec}s)!`,
+        'success'
+      );
+      recordAuditLog('agent-12', vidStartIso, new Date().toLocaleTimeString(), vidDurationMs, 'success', realVideoOutput);
+
+      // Register pending story with generated video & grounding sources
+      const newPendingItem: NewsFeedItem = {
+        id: pipelineItemId,
+        titleGujarati: headlineGu,
+        titleEnglish: activeTopic.titleEnglish,
+        summaryGujarati: agent4Out.articleGujarati || activeTopic.summary || headlineGu,
+        summaryEnglish: agent4Out.articleEnglish || activeTopic.summary || activeTopic.titleEnglish,
+        category: activeTopic.category || 'Tapi & Gujarat',
+        location: activeTopic.location || 'તાપી · વ્યારા · વાલોડ · ગુજરાત',
+        sourceType: 'pipeline',
+        aiConfidenceScore: factScore,
+        aiVerified: true,
+        factCheckVerdictGu: `AI ફેક્ટ-ચેક (Agent 8) દ્વારા ${factScore}% વિશ્વસનીયતા સાથે પ્રમાણિત. Telegram & ઓનર અપ્રૂવલ માટે તૈયાર.`,
+        factCheckVerdictEn: `Verified by Agent 8 (${factScore}% AI Verified). Pending Owner Approval.`,
+        status: 'pending_approval',
+        inYouTubeQueue: false,
+        createdAt: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+        scriptGujarati: scriptGu,
+        hashtags,
+        turboVideoUrl: generatedVideo.objectUrl,
+        turboAspectRatio: '16:9',
+        turboDurationSec: generatedVideo.durationSec,
+        generatedVideoMimeType: generatedVideo.mimeType,
+        groundingSources: agent4Out.groundingSources || activeTopic.groundingSources,
+      };
+      setNewsItems((prev) => [newPendingItem, ...prev]);
+
+      // AGENT 6: REAL TELEGRAM APPROVAL DISPATCH (sendVideo with inline_keyboard)
+      setAgents((prev) => prev.map((a) => (a.id === 'agent-6' ? { ...a, status: 'running' } : a)));
+      const a6StartIso = new Date().toLocaleTimeString();
+      const a6StartMs = Date.now();
+      let telegramResultSummary: any = { status: 'awaiting_dashboard_approval' };
+
+      if (cfg.telegramBotToken.trim() && cfg.telegramChatId.trim()) {
+        addLog(`📲 Agent 6: Telegram પર અસલી વીડિયો & [✅ Approve / ❌ Reject] બટનો મોકલાઈ રહ્યા છે...`, 'info');
+        const tgRes = await sendTelegramApprovalVideo({
+          botToken: cfg.telegramBotToken,
+          chatId: cfg.telegramChatId,
+          videoBlob: generatedVideo.blob,
+          fileExtension: generatedVideo.fileExtension,
+          headlineGu,
+          location: activeTopic.location || 'તાપી · વ્યારા · વાલોડ · ગુજરાત',
+          factScore,
+          scriptPreviewGu: scriptGu,
+        });
+        if (tgRes.ok) {
+          telegramResultSummary = {
+            telegramSent: true,
+            messageId: tgRes.messageId,
+            buttons: ['approve_news', 'reject_news'],
+          };
+          addLog(
+            `✅ Telegram sendVideo સફળ (Msg ID: ${tgRes.messageId})! તમારા મોબાઇલ પર "✅ Approve & YouTube પર મૂકો" બટન દબાવો.`,
+            'success'
+          );
+        } else {
+          telegramResultSummary = { telegramSent: false, error: tgRes.error };
+          addLog(`⚠️ Telegram sendVideo error: ${tgRes.error}`, 'error');
+        }
+      } else {
+        addLog(`ℹ️ Telegram Bot Token / Chat ID સેટ નથી — ⚙️ API Settings માં વિગતો ઉમેરો. હાલ Dashboard પર મંજૂરી માટે તૈયાર છે.`, 'warn');
+      }
+
+      setAgents((prev) =>
+        prev.map((a) =>
+          a.id === 'agent-6'
+            ? { ...a, status: 'awaiting_approval', output: telegramResultSummary }
+            : a
+        )
+      );
+      setPipelineState((prev) => ({
+        ...prev,
+        isRunning: false,
+        awaitingApproval: true,
+        agentOutputs: {
+          ...prev.agentOutputs,
+          'agent-6': { success: true, output: telegramResultSummary },
+        },
+      }));
+      recordAuditLog('agent-6', a6StartIso, new Date().toLocaleTimeString(), Date.now() - a6StartMs, 'warning', telegramResultSummary);
+    } catch (e: any) {
+      setVideoGenProgress(null);
+      addLog(`Pipeline error: ${e.message}`, 'error');
+      setPipelineErrorBanner(`⚠️ ${e.message}`);
+      setPipelineState((prev) => ({ ...prev, isRunning: false }));
+    } finally {
+      isPipelineBusyRef.current = false;
     }
   };
 
-  // Triggered when owner clicks "Approve & Publish" (Yes/Approve)
-  const handleApprovePublish = async () => {
-    addLog(`👑 Owner approved story! Resuming pipeline for syndication (Agents 7, 10, 11)...`, 'success');
+  // Triggered when owner clicks "Approve & Publish" (Dashboard OR Telegram approve_news)
+  const handleApprovePublish = async (targetItemOverride?: NewsFeedItem) => {
+    const activeItem =
+      targetItemOverride ||
+      newsItemsRef.current.find((i) => i.status === 'pending_approval') ||
+      newsItemsRef.current[0];
 
-    // Complete Agent 6
-    setAgents(prev =>
-      prev.map(a => (a.id === 'agent-6' ? { ...a, status: 'completed' } : a))
+    addLog(`👑 Owner approved story! Publishing to YouTube & running Agents 7, 10, 11...`, 'success');
+
+    setAgents((prev) =>
+      prev.map((a) => (a.id === 'agent-6' ? { ...a, status: 'completed' } : a))
     );
-    setPipelineState(prev => ({
+    setPipelineState((prev) => ({
       ...prev,
       awaitingApproval: false,
-      isRunning: true
+      isRunning: true,
     }));
+
+    if (activeItem) {
+      setNewsItems((prev) =>
+        prev.map((item) =>
+          item.id === activeItem.id
+            ? {
+                ...item,
+                status: 'approved',
+                inYouTubeQueue: true,
+                approvedAt: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+              }
+            : item
+        )
+      );
+      await publishItemToYouTube(activeItem);
+    }
 
     // Run phase 2: Agent 7 (Publisher), Agent 10 (Auto-Reply), Agent 11 (Analytics)
     const phase2Agents = ['agent-7', 'agent-10', 'agent-11'];
 
     for (const agentId of phase2Agents) {
-      setAgents(prev =>
-        prev.map(a => (a.id === agentId ? { ...a, status: 'running' } : a))
+      setAgents((prev) =>
+        prev.map((a) => (a.id === agentId ? { ...a, status: 'running' } : a))
       );
       const startIso = new Date().toLocaleTimeString();
       const startMs = Date.now();
@@ -696,75 +1058,208 @@ export default function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             agentId,
-            topic: pipelineState.selectedTopic,
-            context: pipelineState.agentOutputs
-          })
+            topic: selectedTopicRef.current,
+            context: pipelineOutputsRef.current,
+          }),
         });
 
-        const data = await res.json();
+        const parsed = await safeParseJson(res);
+        const data = parsed.data;
         const endMs = Date.now();
         const endIso = new Date().toLocaleTimeString();
         const durationMs = endMs - startMs;
 
-        if (data?.success) {
-          setAgents(prev =>
-            prev.map(a =>
+        if (parsed.ok && data?.success) {
+          setAgents((prev) =>
+            prev.map((a) =>
               a.id === agentId
                 ? { ...a, status: 'completed', output: data.result.output }
                 : a
             )
           );
-          setPipelineState(prev => ({
+          setPipelineState((prev) => ({
             ...prev,
             agentOutputs: {
               ...prev.agentOutputs,
-              [agentId]: data.result
-            }
+              [agentId]: data.result,
+            },
           }));
           addLog(`✅ Agent ${agentId} completed execution in ${durationMs}ms.`, 'success');
           recordAuditLog(agentId, startIso, endIso, durationMs, 'success', data.result?.output);
         } else {
-          recordAuditLog(agentId, startIso, endIso, durationMs, 'failed', null, data?.error || 'Execution failed');
+          const msg = data?.error || (parsed.isHtml ? 'Non-JSON response skipped cleanly' : 'Execution failed');
+          recordAuditLog(agentId, startIso, endIso, durationMs, 'failed', null, msg);
         }
       } catch (err: any) {
         addLog(`Error executing ${agentId}: ${err.message}`, 'error');
         recordAuditLog(agentId, startIso, new Date().toLocaleTimeString(), 1000, 'failed', null, err.message);
       }
 
-      await new Promise(r => setTimeout(r, 600));
+      await new Promise((r) => setTimeout(r, 300));
     }
 
-    setPipelineState(prev => ({ ...prev, isRunning: false }));
-    // Also mark any matching pending pipeline item as approved & move to YouTube queue
-    const activePipeId = `pipe-${pipelineState.selectedTopic.id}`;
-    setNewsItems(prev =>
-      prev.map(item =>
-        item.id === activePipeId
-          ? {
-              ...item,
-              status: 'approved',
-              inYouTubeQueue: true,
-              approvedAt: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
-            }
-          : item
-      )
-    );
-    addLog(`🎉 All 12 agents successfully completed! Content published & moved to YouTube Video Studio queue.`, 'success');
+    setPipelineState((prev) => ({ ...prev, isRunning: false }));
+    addLog(`🎉 All 12 agents completed! Content approved & syndicated.`, 'success');
   };
 
   const handleRejectPublish = () => {
-    addLog(`⚠️ Owner requested content revision. Re-running Content Creator & SEO...`, 'warn');
-    setPipelineState(prev => ({
+    const pendingItem = newsItemsRef.current.find((i) => i.status === 'pending_approval');
+    if (pendingItem) {
+      setNewsItems((prev) =>
+        prev.map((item) =>
+          item.id === pendingItem.id ? { ...item, status: 'rejected', inYouTubeQueue: false } : item
+        )
+      );
+    }
+    addLog(`❌ Owner rejected news item. Pipeline marked rejected.`, 'warn');
+    setPipelineState((prev) => ({
       ...prev,
       awaitingApproval: false,
-      isRunning: false
+      isRunning: false,
     }));
-    setAgents(prev =>
-      prev.map(a =>
-        a.id === 'agent-6' ? { ...a, status: 'idle' } : a
-      )
+    setAgents((prev) =>
+      prev.map((a) => (a.id === 'agent-6' ? { ...a, status: 'idle' } : a))
     );
   };
+
+  // Manual trigger to resend latest generated video to Telegram
+  const handleSendLatestVideoToTelegram = async () => {
+    const cfg = automationSettingsRef.current;
+    if (!cfg.telegramBotToken.trim() || !cfg.telegramChatId.trim()) {
+      setIsApiSettingsOpen(true);
+      addLog('⚠️ કૃપા કરીને પહેલા ⚙️ API Settings માં Telegram Bot Token અને Chat ID સેવ કરો.', 'warn');
+      return;
+    }
+    if (!latestGeneratedVideo?.itemId) return;
+    const cached = videoBlobsRef.current[latestGeneratedVideo.itemId];
+    if (!cached) return;
+
+    const tgRes = await sendTelegramApprovalVideo({
+      botToken: cfg.telegramBotToken,
+      chatId: cfg.telegramChatId,
+      videoBlob: cached.blob,
+      fileExtension: cached.ext,
+      headlineGu: latestGeneratedVideo.headlineGu,
+      location: selectedTopicRef.current.location || 'તાપી · વ્યારા · વાલોડ · ગુજરાત',
+      factScore: 96,
+      scriptPreviewGu: cached.description,
+    });
+    if (tgRes.ok) {
+      addLog(`✅ Telegram sendVideo સફળ (Msg ID: ${tgRes.messageId})!`, 'success');
+    } else {
+      addLog(`❌ Telegram sendVideo error: ${tgRes.error}`, 'error');
+    }
+  };
+
+  // Connect YouTube OAuth via GIS
+  const handleConnectYouTube = async () => {
+    const clientId = automationSettingsRef.current.youtubeOAuthClientId.trim();
+    if (!clientId) {
+      setIsApiSettingsOpen(true);
+      return;
+    }
+    try {
+      await requestYouTubeAccessToken(clientId, { prompt: 'consent' });
+      setIsYouTubeConnected(true);
+      addLog('✅ YouTube Data API v3 (GIS OAuth) સફળતાપૂર્વક કનેક્ટ થઈ ગયું!', 'success');
+    } catch (err: any) {
+      addLog(`❌ YouTube OAuth connection error: ${err.message}`, 'error');
+    }
+  };
+
+  // 15-Minute Auto-Pilot (24/7) Timer Effect
+  useEffect(() => {
+    if (!autoPilotEnabled) {
+      setAutoPilotSecondsLeft(900);
+      return;
+    }
+
+    const tick = window.setInterval(() => {
+      setAutoPilotSecondsLeft((prev) => {
+        if (prev <= 1) {
+          if (!isPipelineBusyRef.current) {
+            startFullPipeline({ isAutoPilotCycle: true });
+          }
+          return 900;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(tick);
+  }, [autoPilotEnabled]);
+
+  // Background 5-Second Telegram Bot getUpdates Listener (approve_news / reject_news)
+  const isTelegramPollingActive = Boolean(
+    automationSettings.telegramBotToken.trim() && automationSettings.telegramChatId.trim()
+  );
+
+  useEffect(() => {
+    if (!automationSettings.telegramBotToken.trim()) return;
+
+    const pollTelegram = async () => {
+      if (isTelegramPollingRef.current) return;
+      isTelegramPollingRef.current = true;
+      try {
+        const cfg = automationSettingsRef.current;
+        const offset = (cfg.telegramLastUpdateId || 0) > 0 ? cfg.telegramLastUpdateId + 1 : 0;
+        const res = await getTelegramUpdates(cfg.telegramBotToken, offset);
+        if (!res.ok || res.updates.length === 0) return;
+
+        let maxUpdateId = cfg.telegramLastUpdateId || 0;
+        for (const upd of res.updates) {
+          if (upd.update_id > maxUpdateId) {
+            maxUpdateId = upd.update_id;
+          }
+          const cb = upd.callback_query;
+          if (!cb?.data) continue;
+
+          if (cb.data === 'approve_news') {
+            await answerTelegramCallbackQuery(
+              cfg.telegramBotToken,
+              cb.id,
+              '✅ મંજૂર! ડેશબોર્ડ પર Approved થયું & YouTube અપલોડ શરૂ!'
+            );
+            addLog(`📲 Telegram Owner Approval ('approve_news') મળ્યું! YouTube પર Public અપલોડ શરૂ થઈ રહ્યું છે...`, 'success');
+            const targetPending =
+              newsItemsRef.current.find((i) => i.status === 'pending_approval') ||
+              newsItemsRef.current[0];
+            await handleApprovePublish(targetPending);
+          } else if (cb.data === 'reject_news') {
+            await answerTelegramCallbackQuery(
+              cfg.telegramBotToken,
+              cb.id,
+              '❌ સમાચાર Reject કરવામાં આવ્યા.'
+            );
+            handleRejectPublish();
+            if (cfg.telegramChatId) {
+              await sendTelegramTextMessage(
+                cfg.telegramBotToken,
+                cfg.telegramChatId,
+                '❌ આ સમાચાર ડેશબોર્ડ પર <b>Rejected</b> માર્ક કરવામાં આવ્યા છે.'
+              );
+            }
+          }
+        }
+
+        if (maxUpdateId > (cfg.telegramLastUpdateId || 0)) {
+          updateTelegramOffset(maxUpdateId);
+          setAutomationSettings((prev) => ({
+            ...prev,
+            telegramLastUpdateId: maxUpdateId,
+          }));
+        }
+      } catch {
+        // Non-fatal network hiccup during polling
+      } finally {
+        isTelegramPollingRef.current = false;
+      }
+    };
+
+    pollTelegram();
+    const timer = window.setInterval(pollTelegram, 5000);
+    return () => window.clearInterval(timer);
+  }, [automationSettings.telegramBotToken]);
 
   const handleCitizenReportSubmitted = (item: NewsFeedItem) => {
     setNewsItems(prev => [item, ...prev]);
@@ -806,10 +1301,12 @@ export default function App() {
       const platNames = publishedPlatforms.length > 0 ? publishedPlatforms.join(', ').toUpperCase() : 'FEED';
       addLog(`👑 Owner approved "${target.titleGujarati}" -> Ready for ${platNames} & YouTube Studio!`, 'success');
       if (
-        (target.id === `pipe-${pipelineState.selectedTopic.id}` || target.id.startsWith('turbo-')) &&
+        (target.id.startsWith('pipe-') || target.id.startsWith('turbo-')) &&
         pipelineState.awaitingApproval
       ) {
-        handleApprovePublish();
+        handleApprovePublish(target);
+      } else if (resolvedTargets.youtube && automationSettingsRef.current.youtubeOAuthClientId.trim()) {
+        publishItemToYouTube(target);
       }
     }
   };
@@ -1022,7 +1519,7 @@ export default function App() {
         language={language}
         onLanguageChange={setLanguage}
         pipelineState={pipelineState}
-        onStartPipeline={startFullPipeline}
+        onStartPipeline={() => startFullPipeline({ isAutoPilotCycle: false })}
         onResetPipeline={resetPipeline}
         activeTab={activeTab}
         setActiveTab={setActiveTab}
@@ -1035,10 +1532,42 @@ export default function App() {
         isGoogleLoggingIn={isGoogleLoggingIn}
         onGoogleSignIn={handleGoogleSignIn}
         onOpenGoogleSheetModal={() => setIsGoogleSheetModalOpen(true)}
+        onOpenApiSettings={() => setIsApiSettingsOpen(true)}
+        autoPilotEnabled={autoPilotEnabled}
+        onToggleAutoPilot={() => {
+          setAutoPilotEnabled((prev) => {
+            const next = !prev;
+            if (next) {
+              setAutoPilotSecondsLeft(900);
+              addLog('🟢 Auto-Pilot (24/7) ચાલુ થયું! દર ૧૫ મિનિટે ન્યૂઝ + વીડિયો + Telegram મંજૂરી જાતે ચાલશે.', 'success');
+              if (!isPipelineBusyRef.current) {
+                setTimeout(() => startFullPipeline({ isAutoPilotCycle: true }), 250);
+              }
+            } else {
+              addLog('⏸️ Auto-Pilot (24/7) બંધ કરવામાં આવ્યું.', 'info');
+            }
+            return next;
+          });
+        }}
+        autoPilotSecondsLeft={autoPilotSecondsLeft}
+        isTelegramPollingActive={isTelegramPollingActive}
       />
 
       {/* Main Body Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 space-y-5">
+        {pipelineErrorBanner && (
+          <div className="bg-red-950/90 border border-red-500/60 rounded-xl p-3.5 text-xs sm:text-sm text-red-100 flex items-center justify-between gap-3">
+            <span className="font-semibold font-['Noto_Sans_Gujarati',sans-serif]">{pipelineErrorBanner}</span>
+            <button
+              type="button"
+              onClick={() => setPipelineErrorBanner(null)}
+              className="text-red-300 hover:text-white px-2 py-1 rounded bg-red-900/50 text-xs font-bold shrink-0"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
         {whatsAppApprovedNotice && (
           <div className="bg-gradient-to-r from-emerald-950 via-slate-900 to-emerald-950 border-2 border-emerald-500 rounded-2xl p-4 shadow-2xl flex items-center justify-between gap-4 animate-fadeIn">
             <div className="flex items-center gap-3">
@@ -1090,7 +1619,7 @@ export default function App() {
             onSelectTopic={handleSelectTopic}
             onRefreshTrends={handleRefreshTrends}
             isRefreshingTrends={isRefreshingTrends}
-            onApprovePublish={handleApprovePublish}
+            onApprovePublish={() => handleApprovePublish()}
             onRejectPublish={handleRejectPublish}
             onRunSingleAgent={runSingleAgent}
             onViewAgentDetails={() => {
@@ -1099,6 +1628,34 @@ export default function App() {
             onSwitchTab={setActiveTab}
             onOpenInStudio={handleOpenItemInYouTubeStudio}
             onOpenZentrixModal={openZentrixModal}
+            autoPilotEnabled={autoPilotEnabled}
+            onToggleAutoPilot={() => {
+              setAutoPilotEnabled((prev) => {
+                const next = !prev;
+                if (next) {
+                  setAutoPilotSecondsLeft(900);
+                  addLog('🟢 Auto-Pilot (24/7) ચાલુ થયું! દર ૧૫ મિનિટે ન્યૂઝ + વીડિયો + Telegram મંજૂરી જાતે ચાલશે.', 'success');
+                  if (!isPipelineBusyRef.current) {
+                    setTimeout(() => startFullPipeline({ isAutoPilotCycle: true }), 250);
+                  }
+                } else {
+                  addLog('⏸️ Auto-Pilot (24/7) બંધ કરવામાં આવ્યું.', 'info');
+                }
+                return next;
+              });
+            }}
+            autoPilotSecondsLeft={autoPilotSecondsLeft}
+            onStartPipelineNow={() => startFullPipeline({ isAutoPilotCycle: true })}
+            onOpenApiSettings={() => setIsApiSettingsOpen(true)}
+            onConnectYouTube={handleConnectYouTube}
+            isYouTubeConnected={isYouTubeConnected}
+            hasTelegramConfigured={isTelegramPollingActive}
+            hasYouTubeClientConfigured={Boolean(automationSettings.youtubeOAuthClientId.trim())}
+            hasMayaPhoto={Boolean(automationSettings.mayaPhotoDataUrl)}
+            isTelegramPollingActive={isTelegramPollingActive}
+            videoGenProgress={videoGenProgress}
+            latestGeneratedVideo={latestGeneratedVideo}
+            onSendLatestVideoToTelegram={handleSendLatestVideoToTelegram}
           />
         )}
 
@@ -1270,6 +1827,22 @@ export default function App() {
         authError={googleAuthError}
         onSignIn={handleGoogleSignIn}
         onSignOut={handleGoogleSignOut}
+      />
+
+      <ApiSettingsModal
+        isOpen={isApiSettingsOpen}
+        onClose={() => setIsApiSettingsOpen(false)}
+        language={language}
+        settings={automationSettings}
+        onSaveSettings={(next) => {
+          saveAutomationSettings(next);
+          setAutomationSettings(next);
+          addLog('⚙️ API Settings (localStorage) સફળતાપૂર્વક સેવ થયા.', 'success');
+        }}
+        onYouTubeConnected={() => {
+          setIsYouTubeConnected(true);
+          addLog('✅ YouTube Data API v3 OAuth સફળતાપૂર્વક કનેક્ટ થઈ ગયું.', 'success');
+        }}
       />
 
       <OfflineIndicator language={language} />

@@ -27,6 +27,7 @@ import {
   FileText
 } from 'lucide-react';
 import { Language, TrendTopic } from '../types';
+import { safeParseJson } from '../services/safeJson';
 
 interface IntegrationSettingsProps {
   language: Language;
@@ -107,8 +108,9 @@ export const IntegrationSettings: React.FC<IntegrationSettingsProps> = ({
   const fetchYtStatus = async () => {
     try {
       const res = await fetch('/api/youtube/status');
-      const data = await res.json();
-      if (data.success) {
+      const parsed = await safeParseJson(res);
+      const data = parsed.data;
+      if (data?.success) {
         setYtTokenStatus(data.tokenStatus);
         setYtRemainingSecs(data.remainingSeconds);
         if (data.lastUploadError) {
@@ -137,20 +139,21 @@ export const IntegrationSettings: React.FC<IntegrationSettingsProps> = ({
     setYtUploadSuccess(null);
     try {
       const res = await fetch('/api/youtube/verify-connection', { method: 'POST' });
-      const data = await res.json();
-      if (res.status === 401 || !data.success) {
+      const parsed = await safeParseJson(res);
+      const data = parsed.data;
+      if (res.status === 401 || !data?.success) {
         setYtTokenStatus('expired');
-        setYtErrorLog(data.errorLog || {
+        setYtErrorLog(data?.errorLog || {
           statusCode: 401,
           errorCode: 'UNAUTHORIZED_TOKEN_EXPIRED',
-          reason: data.error || 'The YouTube OAuth access token has expired.',
+          reason: data?.error || 'The YouTube OAuth access token has expired.',
           suggestedAction: 'Refresh OAuth Token to restore publishing access.',
           timestamp: new Date().toISOString()
         });
         setYtVerifyResult({
           success: false,
-          error: data.error,
-          messageGu: data.messageGu || 'YouTube કનેક્શન નિષ્ફળ: Token એક્સપાયર થયો છે.'
+          error: data?.error,
+          messageGu: data?.messageGu || 'YouTube કનેક્શન નિષ્ફળ: Token એક્સપાયર થયો છે.'
         });
       } else {
         setYtTokenStatus('active');
@@ -169,8 +172,9 @@ export const IntegrationSettings: React.FC<IntegrationSettingsProps> = ({
     setIsRefreshingYt(true);
     try {
       const res = await fetch('/api/youtube/refresh-token', { method: 'POST' });
-      const data = await res.json();
-      if (data.success) {
+      const parsed = await safeParseJson(res);
+      const data = parsed.data;
+      if (data?.success) {
         setYtTokenStatus('active');
         setYtRemainingSecs(3600);
         setYtErrorLog(null);
@@ -209,10 +213,11 @@ export const IntegrationSettings: React.FC<IntegrationSettingsProps> = ({
           simulateFailure: isSimulatingYtFailure
         })
       });
-      const data = await res.json();
-      if (res.status === 401 || !data.success) {
+      const parsed = await safeParseJson(res);
+      const data = parsed.data;
+      if (res.status === 401 || !data?.success) {
         setYtTokenStatus('expired');
-        setYtErrorLog(data.errorLog);
+        setYtErrorLog(data?.errorLog);
         setYtUploadSuccess(null);
       } else {
         setYtTokenStatus('active');
@@ -290,9 +295,10 @@ export const IntegrationSettings: React.FC<IntegrationSettingsProps> = ({
           actionUrl: window.location.href
         })
       });
-      const data = await res.json();
-      setWaResult(data);
-      if (data.waDirectUrl) {
+      const parsed = await safeParseJson(res);
+      const data = parsed.data;
+      setWaResult(data || { success: false, error: 'Invalid response from WhatsApp helper.' });
+      if (data?.waDirectUrl) {
         window.open(data.waDirectUrl, '_blank');
       }
     } catch (err: any) {
@@ -346,8 +352,9 @@ export const IntegrationSettings: React.FC<IntegrationSettingsProps> = ({
         })
       });
 
-      const data = await res.json();
-      setTestResult(data);
+      const parsed = await safeParseJson(res);
+      const data = parsed.data;
+      setTestResult(data || { success: false, error: 'Non-JSON response from webhook test endpoint.' });
     } catch (e: any) {
       setTestResult({ success: false, error: e?.message });
     } finally {

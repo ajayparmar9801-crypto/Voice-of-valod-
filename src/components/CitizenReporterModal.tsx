@@ -11,6 +11,7 @@ import {
   User
 } from 'lucide-react';
 import { Language, NewsFeedItem } from '../types';
+import { safeParseJson } from '../services/safeJson';
 
 interface CitizenReporterModalProps {
   isOpen: boolean;
@@ -94,12 +95,13 @@ export const CitizenReporterModal: React.FC<CitizenReporterModalProps> = ({
         })
       });
 
-      const data = await res.json();
+      const parsed = await safeParseJson(res);
+      const data = parsed.data;
       if (data?.success && data.item) {
         setSubmittedItem(data.item);
         onSubmitVerifiedItem(data.item);
       } else {
-        setErrorMsg(data?.messageGu || data?.error || 'Submission failed.');
+        setErrorMsg(data?.messageGu || data?.error || (isGu ? 'રિપોર્ટ સબમિટ કરવામાં ક્ષતિ આવી.' : 'Submission failed.'));
       }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Network error while verifying report.');

@@ -15,6 +15,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { ApmcYardId, Language, ValodCropPrice, ValodLocalInfo } from '../types';
+import { safeParseJson } from '../services/safeJson';
 
 interface LocalValodWidgetProps {
   language: Language;
@@ -176,7 +177,8 @@ export const LocalValodWidget: React.FC<LocalValodWidgetProps> = ({ language }) 
       if (res.status === 429) {
         window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
       }
-      const json = await res.json();
+      const parsed = await safeParseJson(res);
+      const json = parsed.data;
       if (json?.quotaExceeded) {
         window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
       }
@@ -195,7 +197,8 @@ export const LocalValodWidget: React.FC<LocalValodWidgetProps> = ({ language }) 
     setApmcNotice(null);
     try {
       const res = await fetch('/api/apmc/live-trends?liveSearch=1');
-      const json = await res.json();
+      const parsed = await safeParseJson(res);
+      const json = parsed.data;
       if (json?.success && json.apmcYards) {
         setInfo((prev) => ({
           ...prev,

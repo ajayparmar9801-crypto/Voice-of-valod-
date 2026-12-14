@@ -1,4 +1,5 @@
 import express from 'express';
+import http from 'http';
 import path from 'path';
 import fs from 'fs';
 import { execSync } from 'child_process';
@@ -27,9 +28,42 @@ const ai = new GoogleGenAI({
   },
 });
 
-// Helper for Gemini with fallback
-async function callGemini(prompt: string, systemInstruction?: string, isJson: boolean = false) {
-  if (!process.env.GEMINI_API_KEY) {
+function hasServerGeminiKey(): boolean {
+  const key = (process.env.GEMINI_API_KEY || '').trim();
+  return Boolean(key && key !== 'MY_GEMINI_API_KEY');
+}
+
+function extractJsonFromText<T = any>(raw: string): T | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  const cleaned = trimmed.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const objMatch = cleaned.match(/\{[\s\S]*\}/);
+    const arrMatch = cleaned.match(/\[[\s\S]*\]/);
+    const candidate = arrMatch && (!objMatch || arrMatch.index! < objMatch.index!) ? arrMatch[0] : objMatch?.[0];
+    if (!candidate) return null;
+    try {
+      return JSON.parse(candidate) as T;
+    } catch {
+      return null;
+    }
+  }
+}
+
+async function safeReadJsonFromResponse(res: Response): Promise<any | null> {
+  try {
+    const text = await res.text();
+    if (!text) return null;
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+async function callGemini(prompt: string, systemInstruction?: string, isJson: boolean = true) {
+  if (!hasServerGeminiKey()) {
     return null;
   }
   try {
@@ -38,7 +72,7 @@ async function callGemini(prompt: string, systemInstruction?: string, isJson: bo
     if (isJson) config.responseMimeType = 'application/json';
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-2.5-flash',
       contents: prompt,
       config,
     });
@@ -47,6 +81,60 @@ async function callGemini(prompt: string, systemInstruction?: string, isJson: bo
     console.error('Gemini call error:', error?.message || error);
     return null;
   }
+}
+
+async function callGeminiWithSearch(prompt: string, systemInstruction?: string): Promise<{
+  text: string;
+  groundingSources: { title: string; url: string }[];
+}> {
+  if (!hasServerGeminiKey()) {
+    throw new Error('GEMINI_API_KEY is not configured in Settings > Secrets.');
+  }
+
+  const baseConfig: any = {
+    tools: [{ googleSearch: {} }],
+    responseMimeType: 'application/json',
+  };
+  if (systemInstruction) {
+    baseConfig.systemInstruction = systemInstruction;
+  }
+
+  let response: any;
+  try {
+    response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: prompt,
+      config: baseConfig,
+    });
+  } catch (err: any) {
+    const msg = String(err?.message || '');
+    // Some Gemini endpoints disallow responseMimeType alongside googleSearch; retry cleanly with googleSearch + JSON prompt
+    if (/response_mime_type|mime_type|Controlled generation/i.test(msg)) {
+      const retryConfig: any = { tools: [{ googleSearch: {} }] };
+      if (systemInstruction) retryConfig.systemInstruction = systemInstruction;
+      response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: prompt,
+        config: retryConfig,
+      });
+    } else {
+      throw err;
+    }
+  }
+
+  const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+  const groundingSources = chunks
+    .map((c: any) => c?.web)
+    .filter((w: any) => w?.uri)
+    .slice(0, 6)
+    .map((w: any) => ({
+      title: String(w.title || w.uri),
+      url: String(w.uri),
+    }));
+  return {
+    text: response.text || '',
+    groundingSources,
+  };
 }
 
 // Channel metadata state (keys & OAuth tokens disabled in code for external users)
@@ -239,54 +327,67 @@ const DYNAMIC_TREND_POOLS: Record<string, any[]> = {
   ]
 };
 
-// 1. API: Fetch / Discover Trends (Agent 1) with dynamic refresh
+// 1. API: Fetch / Discover Trends (Agent 1) exclusively via Gemini 2.5 Flash + googleSearch tool
 app.post('/api/trends/discover', async (req, res) => {
-  const { category = 'all', region = 'Gujarat, India', refreshSeed } = req.body;
-  const prompt = `You are Agent 1 (Trend Finder / ટ્રેન્ડ શોધક) for local news channel "Voice of Valod News".
-Identify 4 brand new, highly viral, timely news topics right now for region: ${region}, category: ${category}.
-Include at least one topic highlighting Valod/Tapi district or South Gujarat.
-Current timestamp seed: ${refreshSeed || Date.now()}.
-Return a JSON array where each object has:
+  const { category = 'all', region = 'Tapi, Vyara, Valod, Gujarat, India', refreshSeed } = req.body;
+  const prompt = `Search Google right now for today's latest breaking news in Tapi district, Vyara, Valod, Surat, and Gujarat (${region}), category focus: ${category}.
+Seed: ${refreshSeed || Date.now()}.
+Return ONLY a JSON array of 4 real, fresh breaking news items (no markdown commentary) with fields:
 - id: string (unique)
-- titleGujarati: string (authentic broadcast Gujarati headline without mentioning "AI")
-- titleEnglish: string (English headline)
-- category: string ("Valod & Tapi", "Gujarat", "Tech", "Business", "Sports", "Agriculture")
+- titleGujarati: string (pure Gujarati broadcast headline without mentioning AI)
+- titleEnglish: string (accurate English headline)
+- category: string ("Valod & Tapi" or "Gujarat")
+- location: string (e.g. "વ્યારા, તાપી" or "વાલોડ, તાપી" or "ગુજરાત")
 - viralScore: number (between 88 and 99)
-- sourcePlatform: string ("Google Trends", "X / Twitter", "Breaking News Wire", "Ground Bureau")
-- summary: string (2-3 sentences in Gujarati explaining the importance)
-- sampleKeywords: string[] (5 keywords)`;
+- sourcePlatform: string (real publisher/source name)
+- summary: string (2-3 crisp sentences in pure Gujarati summarizing the grounded news)
+- sampleKeywords: string[] (5 relevant keywords)`;
 
-  const systemInstruction = "You are a senior Gujarati news editor and broadcast scout for Voice of Valod News. Return valid JSON only.";
-  const raw = await callGemini(prompt, systemInstruction, true);
+  const systemInstruction = 'You are Agent 1 (Trend Finder) for Voice of Valod News. Use Google Search grounding to find live news in Tapi, Vyara, Valod, and Gujarat. Return valid JSON array only.';
 
-  if (raw) {
-    try {
-      const data = JSON.parse(raw);
-      if (Array.isArray(data) && data.length > 0) {
-        return res.json({ success: true, trends: data, liveAi: true, refreshedAt: new Date().toISOString() });
-      }
-    } catch {
-      // fallback below
-    }
+  if (!hasServerGeminiKey()) {
+    return res.status(422).json({
+      success: false,
+      missingGeminiKey: true,
+      trends: [],
+      error: 'GEMINI_API_KEY is not configured in Settings > Secrets.',
+      messageGu: 'તાજા સમાચાર શોધવા માટે Settings > Secrets માં GEMINI_API_KEY ઉમેરો.',
+    });
   }
 
-  // Dynamic selection from curated authentic pools based on category or rotation
-  let pool = DYNAMIC_TREND_POOLS[category] || DYNAMIC_TREND_POOLS.all;
-  // Shuffle pool to provide fresh items on every refresh
-  const shuffled = [...pool].sort(() => 0.5 - Math.random());
-  const selected = shuffled.slice(0, 4).map((t, idx) => ({
-    ...t,
-    id: `trend-${Date.now().toString(36)}-${idx}`,
-    viralScore: Math.floor(88 + Math.random() * 11) // dynamic viral score 88-99%
-  }));
-
-  return res.json({
-    success: true,
-    trends: selected,
-    liveAi: false,
-    refreshedAt: new Date().toISOString(),
-    messageGu: 'નવા ટ્રેન્ડિંગ વિષયો સફળતાપૂર્વક અપડેટ થયા છે!'
-  });
+  try {
+    const { text, groundingSources } = await callGeminiWithSearch(prompt, systemInstruction);
+    const parsed = extractJsonFromText<any[]>(text);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      const enriched = parsed.map((item, idx) => ({
+        ...item,
+        id: item.id || `grounded-${Date.now().toString(36)}-${idx}`,
+        aiVerified: true,
+        groundingSources,
+      }));
+      return res.json({
+        success: true,
+        trends: enriched,
+        liveAi: true,
+        grounded: true,
+        groundingMode: 'gemini_google_search',
+        groundingSources,
+        refreshedAt: new Date().toISOString(),
+      });
+    }
+    return res.status(422).json({
+      success: false,
+      error: 'Gemini returned non-array trends payload.',
+      trends: [],
+    });
+  } catch (err: any) {
+    console.error('Trends Gemini Search error:', err?.message || err);
+    return res.status(422).json({
+      success: false,
+      error: err?.message || 'Gemini Search Grounding failed.',
+      trends: [],
+    });
+  }
 });
 
 // 2. API: Execute Full or Single Agent Step
@@ -298,113 +399,173 @@ app.post('/api/pipeline/run-agent', async (req, res) => {
     const topicTitle = topic?.titleGujarati || topic?.titleEnglish || 'GIFT City Gandhinagar FinTech Hub';
 
     switch (agentId) {
-      case 'agent-1': // Trend Finder
+      case 'agent-1': {
+        if (!hasServerGeminiKey()) {
+          return res.status(422).json({
+            success: false,
+            missingGeminiKey: true,
+            error: 'GEMINI_API_KEY is not configured in Settings > Secrets for Gemini Google Search Grounding.',
+          });
+        }
+        const prompt1 = `You are Agent 1 (Trend Finder) for Voice of Valod News.
+Search live Google News for this breaking news topic in Tapi, Vyara, Valod, and Gujarat: "${topicTitle}".
+Return ONLY a JSON object with:
+- topicSelected: string (refined breaking Gujarati headline)
+- trendVelocity: string (e.g. "Breaking Search Surge • Tapi / Vyara / Valod / Gujarat")
+- primaryHashtags: string[] (5 Gujarati/English hashtags)
+- sentimentScore: string
+- locationFocus: string`;
+        const { text, groundingSources } = await callGeminiWithSearch(
+          prompt1,
+          'Search live Google News for Tapi, Vyara, Valod, and Gujarat. Return valid JSON only.'
+        );
+        const parsed1 = extractJsonFromText(text) || {
+          topicSelected: topicTitle,
+          trendVelocity: 'Live Google Search Grounded',
+          primaryHashtags: ['#VoiceOfValod', '#TapiNews', '#Vyara', '#Valod', '#GujaratNews'],
+          sentimentScore: 'Verified Breaking Coverage',
+          locationFocus: topic?.location || 'તાપી · વ્યારા · વાલોડ · ગુજરાત',
+        };
         result = {
           agentId: 'agent-1',
-          agentName: 'Trend Finder (ટ્રેન્ડ શોધક)',
+          agentName: 'Trend Finder (Gemini 2.5 Flash + Google Search)',
           status: 'completed',
           output: {
-            topicSelected: topicTitle,
-            trendVelocity: '+240% search surge in last 2 hours',
-            primaryHashtags: ['#BreakingNews', '#GujaratNews', '#TopTrends', '#SamacharAI'],
-            sentimentScore: 'Positive (84%)',
-            sourcesScanned: ['Google Trends India', 'Twitter/X Trends API', 'Reddit r/gujarat & r/india', 'News Wires']
-          }
+            ...parsed1,
+            groundingSources,
+            sourcesScanned: groundingSources.map((s) => s.title || s.url),
+          },
         };
         break;
+      }
 
-      case 'agent-2': // Link Scraper
+      case 'agent-2': {
+        if (!hasServerGeminiKey()) {
+          return res.status(422).json({
+            success: false,
+            missingGeminiKey: true,
+            error: 'GEMINI_API_KEY is not configured in Settings > Secrets for Gemini Google Search Grounding.',
+          });
+        }
+        const prompt2 = `You are Agent 2 (Source & Grounding Scout).
+Search Google for authoritative news reports and primary press releases verifying: "${topicTitle}" (${topic?.location || 'તાપી · વ્યારા · વાલોડ · ગુજરાત'}).
+Return ONLY JSON:
+- summaryNotesGu: string (3 sentences in Gujarati summarizing what credible sources report)
+- sourceHighlights: array of { title: string, keyFactGu: string }`;
+        const { text, groundingSources } = await callGeminiWithSearch(
+          prompt2,
+          'Gather primary news reports via Google Search. Return JSON only.'
+        );
+        const parsed2 = extractJsonFromText(text) || {};
         result = {
           agentId: 'agent-2',
-          agentName: 'Link Scraper (લિંક ઉઠાવનાર)',
+          agentName: 'Link Scraper (Gemini 2.5 Flash + Google Search)',
           status: 'completed',
           output: {
-            linksCount: 4,
-            scrapedLinks: [
-              { url: 'https://gujarat.gov.in/press-release/latest', source: 'Official Govt PR', credibility: '99%', title: 'Official Press Release & Project Clearance' },
-              { url: 'https://economictimes.indiatimes.com/news/economy', source: 'Economic Times', credibility: '94%', title: 'Global Tech Giants Commit $2B Allocation' },
-              { url: 'https://deshgujarat.com/exclusive-report', source: 'DeshGujarat Live', credibility: '92%', title: 'Ground Ground Report from Gandhinagar' },
-              { url: 'https://pib.gov.in/PressReleasePage.aspx', source: 'PIB India', credibility: '98%', title: 'Union Ministry Notification' }
-            ],
-            rawTextExtractedBytes: '48.2 KB clean text without ads'
-          }
+            linksCount: groundingSources.length,
+            scrapedLinks: groundingSources.map((s) => ({
+              url: s.url,
+              source: s.title,
+              credibility: 'Google Search Grounded',
+              title: s.title,
+            })),
+            summaryNotesGu: parsed2.summaryNotesGu || '',
+            groundingSources,
+          },
         };
         break;
+      }
 
-      case 'agent-3': // Data Processor
+      case 'agent-3': {
+        if (!hasServerGeminiKey()) {
+          return res.status(422).json({
+            success: false,
+            missingGeminiKey: true,
+            error: 'GEMINI_API_KEY is not configured in Settings > Secrets for Gemini Fact Extraction.',
+          });
+        }
+        const prompt3 = `You are Agent 3 (Data Processor & Fact Extractor).
+Based on topic "${topicTitle}" and grounded context: ${JSON.stringify(context || {})}
+Verify details via Google Search and extract 4 crisp factual bullet points in pure Gujarati.
+Return ONLY JSON:
+- coreFactsExtracted: string[] (4 pure Gujarati factual bullets)
+- locationVerified: string
+- factVerifiedRatio: string (e.g. "96%")`;
+        const { text, groundingSources } = await callGeminiWithSearch(
+          prompt3,
+          'Extract verified breaking news facts in pure Gujarati using Google Search. Return JSON only.'
+        );
+        const parsed3 = extractJsonFromText(text);
+        if (!parsed3 || !Array.isArray(parsed3.coreFactsExtracted)) {
+          return res.status(422).json({
+            success: false,
+            error: 'Agent 3 failed to parse structured facts from Gemini.',
+          });
+        }
         result = {
           agentId: 'agent-3',
-          agentName: 'Data Processor (ડેટા પ્રોસેસર)',
+          agentName: 'Data Processor (Gemini 2.5 Flash)',
           status: 'completed',
           output: {
-            coreFactsExtracted: [
-              'નવી પોલિસી હેઠળ અત્યાધુનિક સુવિધાઓ અને સિંગલ-વિન્ડો ક્લિયરન્સ.',
-              'આગામી ૩ વર્ષમાં ૫૦,૦૦૦ થી વધુ હાઇ-ટેક રોજગારીનું સર્જન.',
-              'વિશ્વની ટોચની ૧૫ ઇન્ટરનેશનલ બેંકો અને ગ્લોબલ ફિનટેક કંપનીઓ શાખા ખોલશે.',
-              'ઈન્ફ્રાસ્ટ્રક્ચર માટે ₹૧૨,૦૦૦ કરોડનું આયોજન મંજૂર.'
-            ],
-            noiseRemoved: 'Removed 14 promotional popups, 3 unrelated sponsor links, and repetitive boilerplate text.',
-            factVerifiedRatio: '98.5%'
-          }
+            ...parsed3,
+            groundingSources,
+          },
         };
         break;
+      }
 
-      case 'agent-4': // Content Creator (લેખક)
-        // Call Gemini for authentic Gujarati article and news anchor video script for Voice of Valod News
-        const prompt4 = `Write a compelling Gujarati news article and an authentic news anchor video script for news channel "Voice of Valod News (વોઇસ ઓફ વાલોડ ન્યૂઝ)" for: "${topicTitle}".
-CRITICAL BROADCAST RULES:
-1. The news anchor name is Maya (માયા).
-2. Do NOT mention "AI" or "AI એન્કર" anywhere in the bulletin script. It must sound 100% human, professional, and natural.
-3. The video script MUST start with:
-"નમસ્કાર દર્શક મિત્રો, હું માયા... વોઇસ ઓફ વાલોડ ન્યૂઝમાં આપનું સ્વાગત છે."
-Format JSON with keys:
-- articleGujarati: detailed article (approx 180 words) in clean Gujarati journalist style.
-- articleEnglish: summary article in English.
-- videoScriptGujarati: 45-second energetic news anchor script in Gujarati with phonetic markers and studio cues like [કેમેરા તરફ જોઈને - નમસ્કાર સાથે].
-- bulletPoints: array of 4 bullet points in Gujarati.
-- suggestedHeadlines: array of 3 punchy headlines.`;
-
-        const aiOutput4 = await callGemini(prompt4, "You are a senior broadcast journalist and chief editor for Voice of Valod News.", true);
-        if (aiOutput4) {
-          try {
-            const parsed = JSON.parse(aiOutput4);
-            result = {
-              agentId: 'agent-4',
-              agentName: 'Content Creator (લેખક)',
-              status: 'completed',
-              output: parsed
-            };
-            break;
-          } catch {}
+      case 'agent-4': {
+        if (!hasServerGeminiKey()) {
+          return res.status(422).json({
+            success: false,
+            missingGeminiKey: true,
+            error: 'GEMINI_API_KEY is not configured in Settings > Secrets for Agent 4 Gujarati Scriptwriter.',
+          });
         }
+        const prompt4 = `You are Agent 4 (Chief Gujarati Broadcast Scriptwriter) for "Voice of Valod News (વોઇસ ઓફ વાલોડ ન્યૂઝ)".
+Verify latest details with Google Search and write an authentic breaking news package for: "${topicTitle}" (Region: ${topic?.location || 'તાપી · વ્યારા · વાલોડ · ગુજરાત'}).
+Verified Context from Agents 1-3: ${JSON.stringify(context || {})}
 
-        // Fallback content with Anchor Maya & Voice of Valod News (No AI in bulletin)
+CRITICAL BROADCAST RULES:
+1. The human news anchor name is Maya (માયા).
+2. NEVER mention "AI", "AI એન્કર", or bots anywhere in HEADLINE or SCRIPT.
+3. Write pure, crisp, fluent Gujarati suitable for live TV broadcast and Gujarati speech synthesis (avoid bracketed stage directions inside videoScriptGujarati so TTS reads cleanly!).
+4. videoScriptGujarati MUST start with:
+"નમસ્કાર દર્શક મિત્રો, હું માયા... વોઇસ ઓફ વાલોડ ન્યૂઝમાં આપનું સ્વાગત છે."
+5. Keep videoScriptGujarati around 55-85 words (ideal 20-30 second news bulletin).
+
+Return ONLY JSON:
+- headlineGujarati: string (HEADLINE in pure Gujarati, punchy 8-14 words)
+- articleGujarati: string (pure Gujarati news report ~150 words)
+- articleEnglish: string (English summary)
+- videoScriptGujarati: string (clean spoken Gujarati SCRIPT without stage brackets)
+- bulletPoints: string[] (4 Gujarati points)
+- suggestedHeadlines: string[] (3 Gujarati headlines)
+- hashtags: string[] (5 hashtags)`;
+
+        const { text, groundingSources } = await callGeminiWithSearch(
+          prompt4,
+          'You are a senior Gujarati news editor and broadcast scriptwriter. Return valid JSON only.'
+        );
+        const parsed4 = extractJsonFromText(text);
+        if (!parsed4 || !parsed4.videoScriptGujarati) {
+          return res.status(422).json({
+            success: false,
+            error: 'Agent 4 did not return a valid Gujarati HEADLINE & SCRIPT JSON from Gemini.',
+          });
+        }
         result = {
           agentId: 'agent-4',
-          agentName: 'Content Creator (લેખક)',
+          agentName: 'Content Creator (શુદ્ધ ગુજરાતી HEADLINE & SCRIPT)',
           status: 'completed',
           output: {
-            articleGujarati: `ગાંધીનગર ખાતે GIFT City માં આંતરરાષ્ટ્રીય નાણાકીય ક્ષેત્રે એક ઐતિહાસિક સીમાચિહ્ન સ્થાપિત થયું છે. નવી સત્તાવાર ઘોષણા મુજબ, ગુજરાત સરકાર અને વૈશ્વિક ફિનટેક પ્રતિષ્ઠાનોના સહયોગથી અહીં અતિ-આધુનિક ઇનોવેશન હબ કાર્યરત થવા જઈ રહ્યું છે. આ પ્રોજેક્ટથી સ્થાનિક યુવાનોને આગામી સમયમાં ૫૦ હજારથી વધુ વૈશ્વિક કક્ષાની નોકરીઓની તક મળશે. મુખ્યમંત્રી અને ઉદ્યોગ મંત્રીએ આ પગલાને ગુજરાતના આર્થિક ભવિષ્ય માટે સુવર્ણ અવસર ગણાવ્યો છે.`,
-            articleEnglish: `In a landmark milestone for India's financial technology sector, GIFT City Gandhinagar has announced an ambitious new Global FinTech & Innovation Hub. Projected to generate over 50,000 top-tier jobs over the next 36 months, the hub will house Fortune 500 banks, cutting-edge financial centers, and sovereign wealth investment wings.`,
-            videoScriptGujarati: `[કેમેરા તરફ જોઈને - નમસ્કાર સાથે]
-નમસ્કાર દર્શક મિત્રો, હું માયા... વોઇસ ઓફ વાલોડ ન્યૂઝમાં આપનું સ્વાગત છે.
-આજના સૌથી મોટા અને ખુશીના સમાચાર આવી રહ્યા છે ગુજરાતના પાટનગર ગાંધીનગરથી!
-GIFT સિટીમાં વિશ્વકક્ષાનું ફિનટેક હબ બનવા જઈ રહ્યું છે, જેમાં ૫૦ હજારથી પણ વધુ યુવાનોને મળશે આકર્ષક નોકરીઓ!
-ચાલો જાણીએ આ મેગા પ્રોજેક્ટની પૂરી વિગતો... [ગ્રાફિક્સ સ્ક્રીન તરફ ઈશારો]`,
-            bulletPoints: [
-              'ગાંધીનગર ગિફ્ટ સિટીમાં વિશાળ ગ્લોબલ ફિનટેક કોમ્પ્લેક્સ મંજૂર.',
-              '૫૦,૦૦૦ જેટલા નવા રોજગારની વિશાળ તકો ખુલશે.',
-              'વિશ્વની અગ્રણી બેંકો અને ગ્લોબલ ફાઇનાન્સિયલ સંસ્થાઓ જોડાશે.',
-              'ગુજરાત ભારતનું મુખ્ય ફાઇનાન્સિયલ ગેટવે બનવાની દિશામાં અગ્રેસર.'
-            ],
-            suggestedHeadlines: [
-              'મોટી ખુશખબર: ગાંધીનગર GIFT City માં ૫૦,૦૦૦ નવી નોકરીઓની સુવર્ણ તક!',
-              'ગુજરાત બનશે ગ્લોબલ ફિનટેક કેપિટલ: GIFT સિટીમાં મેગા ઇન્વેસ્ટમેન્ટ!',
-              'વોઇસ ઓફ વાલોડ બ્રેકિંગ: આંતરરાષ્ટ્રીય કંપનીઓનો ગુજરાતમાં જમાવડો!'
-            ]
-          }
+            ...parsed4,
+            headlineGujarati: parsed4.headlineGujarati || parsed4.suggestedHeadlines?.[0] || topicTitle,
+            groundingSources,
+          },
         };
         break;
+      }
 
       case 'agent-5': // Media Editor + Money Printer Turbo (એડિટર)
         result = {
@@ -516,52 +677,47 @@ GIFT સિટીમાં વિશ્વકક્ષાનું ફિનટ�
         };
         break;
 
-      case 'agent-8': // Fact-Checker & Policy Guard (નકલી ન્યૂઝ રોકનાર)
-        const prompt8 = `Analyze this news topic for fact checking, authenticity, copyright, and platform safety:
+      case 'agent-8': { // Fact-Checker & Policy Guard (Google Search Grounded)
+        if (!hasServerGeminiKey()) {
+          return res.status(422).json({
+            success: false,
+            missingGeminiKey: true,
+            error: 'GEMINI_API_KEY is not configured in Settings > Secrets for Agent 8 Fact-Check Grounding.',
+          });
+        }
+        const prompt8 = `Verify this news story against live Google Search results for factual accuracy, authenticity, copyright, and YouTube monetization safety:
 Topic: "${topicTitle}"
 Context: ${JSON.stringify(context || {})}
-Return JSON with:
+Return ONLY JSON with:
 - factScore: number (0-100)
 - verdict: string ("AUTHENTIC & SAFE", "QUESTIONABLE", "VERIFIED WITH RESERVATIONS")
-- copyrightStatus: string ("CLEAR - Original Creative Derivatives")
-- safetyFlags: string[] (empty or list of flags)
-- policyCompliance: object with youtubeSafe: boolean, metaSafe: boolean, monetizationReady: boolean
+- copyrightStatus: string
+- safetyFlags: string[]
+- policyCompliance: { youtubeSafe: boolean, metaSafe: boolean, monetizationReady: boolean }
 - auditSummaryGujarati: string in Gujarati (3 sentences explaining verification).`;
 
-        const aiOutput8 = await callGemini(prompt8, "You are a chief compliance officer and fact verification specialist.", true);
-        if (aiOutput8) {
-          try {
-            const parsed = JSON.parse(aiOutput8);
-            result = {
-              agentId: 'agent-8',
-              agentName: 'Fact-Checker & Policy Guard (નકલી ન્યૂઝ રોકનાર)',
-              status: 'completed',
-              output: parsed
-            };
-            break;
-          } catch {}
+        const { text, groundingSources } = await callGeminiWithSearch(
+          prompt8,
+          'You are a chief newsroom fact-checker using Google Search grounding. Return valid JSON only.'
+        );
+        const parsed8 = extractJsonFromText(text);
+        if (!parsed8) {
+          return res.status(422).json({
+            success: false,
+            error: 'Agent 8 fact-check failed to parse structured response from Gemini.',
+          });
         }
-
         result = {
           agentId: 'agent-8',
-          agentName: 'Fact-Checker & Policy Guard (નકલી ન્યૂઝ રોકનાર)',
+          agentName: 'Fact-Checker & Policy Guard (Gemini 2.5 Flash + Google Search)',
           status: 'completed',
           output: {
-            factScore: 98,
-            verdict: 'AUTHENTIC & SAFE (પ્રમાણિત અને સુરક્ષિત)',
-            copyrightStatus: 'CLEAR - 100% Original Script & Synthesized Assets',
-            safetyFlags: [],
-            policyCompliance: {
-              youtubeSafe: true,
-              metaSafe: true,
-              monetizationReady: true,
-              hateSpeechDetected: false,
-              sensationalistSpam: false
-            },
-            auditSummaryGujarati: 'સત્તાવાર સરકારી પ્રેસ રિલીઝ અને વિશ્વસનીય ન્યૂઝ એજન્સીઓ સાથે માહિતી ક્રોસ-વેરિફાય કરવામાં આવી છે. આ કન્ટેન્ટમાં કોઈપણ નકારાત્મક, હિંસક અથવા કોપીરાઈટ ભંગ કરનારી બાબતો નથી. મોનેટાઈઝેશન અને બ્રોડકાસ્ટ માટે ૧૦૦% સેફ છે.'
-          }
+            ...parsed8,
+            groundingSources,
+          },
         };
         break;
+      }
 
       case 'agent-9': // SEO & Thumbnail Optimizer (વ્યૂઝ વધારનાર)
         const prompt9 = `Generate viral SEO recommendations and thumbnail visual layout for: "${topicTitle}".
@@ -576,8 +732,8 @@ Return JSON with:
 
         const aiOutput9 = await callGemini(prompt9, "You are an elite YouTube and digital media SEO algorithm strategist.", true);
         if (aiOutput9) {
-          try {
-            const parsed = JSON.parse(aiOutput9);
+          const parsed = extractJsonFromText(aiOutput9);
+          if (parsed) {
             result = {
               agentId: 'agent-9',
               agentName: 'SEO & Thumbnail Optimizer (વ્યૂઝ વધારનાર)',
@@ -585,7 +741,7 @@ Return JSON with:
               output: parsed
             };
             break;
-          } catch {}
+          }
         }
 
         result = {
@@ -625,8 +781,8 @@ Return JSON array of 3 objects with:
 
         const aiOutput10 = await callGemini(prompt10, "You are an empathetic community manager for a premier news network.", true);
         if (aiOutput10) {
-          try {
-            const parsed = JSON.parse(aiOutput10);
+          const parsed = extractJsonFromText(aiOutput10);
+          if (Array.isArray(parsed)) {
             result = {
               agentId: 'agent-10',
               agentName: 'Auto-Reply & Engagement Agent (પબ્લિક કનેક્ટ)',
@@ -639,7 +795,7 @@ Return JSON array of 3 objects with:
               }
             };
             break;
-          } catch {}
+          }
         }
 
         result = {
@@ -697,8 +853,8 @@ Return JSON with:
 
         const aiOutput11 = await callGemini(prompt11, "You are a chief data scientist and digital media growth consultant.", true);
         if (aiOutput11) {
-          try {
-            const parsed = JSON.parse(aiOutput11);
+          const parsed = extractJsonFromText(aiOutput11);
+          if (parsed) {
             result = {
               agentId: 'agent-11',
               agentName: 'Analytics & Strategy Reporter (સાપ્તાહિક રીપોર્ટ)',
@@ -706,7 +862,7 @@ Return JSON with:
               output: parsed
             };
             break;
-          } catch {}
+          }
         }
 
         result = {
@@ -777,8 +933,8 @@ Return JSON with:
 
         const aiOutput12 = await callGemini(prompt12, "You are a professional broadcast director and YouTube media compliance lead.", true);
         if (aiOutput12) {
-          try {
-            const parsed = JSON.parse(aiOutput12);
+          const parsed = extractJsonFromText(aiOutput12);
+          if (parsed) {
             // Processing Check: Enforce minimum 60s duration check & retry/extension
             if (!parsed.durationSeconds || parsed.durationSeconds < 60) {
               parsed.durationSeconds = 65;
@@ -813,7 +969,7 @@ Return JSON with:
               output: parsed
             };
             break;
-          } catch {}
+          }
         }
 
         // Compliant 65-second Master Fallback Output
@@ -1567,13 +1723,13 @@ app.get('/api/local/valod-info', async (req, res) => {
         }).catch(() => null)
       ]);
 
-      const curJson: any = await curRes.json().catch(() => null);
+      const curJson: any = await safeReadJsonFromResponse(curRes);
       if (curRes.status === 429 || curJson?.error?.status === 'RESOURCE_EXHAUSTED') {
         quotaExceeded = true;
       }
 
       if (curRes.ok && curJson && typeof curJson.temperature?.degrees === 'number') {
-        const fcJson: any = fcRes && fcRes.ok ? await fcRes.json().catch(() => null) : null;
+        const fcJson: any = fcRes && fcRes.ok ? await safeReadJsonFromResponse(fcRes) : null;
         const condType = String(curJson.weatherCondition?.type || 'CLEAR');
         const condEn = curJson.weatherCondition?.description?.text || 'Clear';
         const condGu = WEATHER_TYPE_GU[condType] || mapWmoCodeToConditions(0, curJson.isDaytime !== false).gu;
@@ -1671,7 +1827,7 @@ app.get('/api/local/valod-info', async (req, res) => {
 
     const omRes = await fetch(omUrl.toString());
     if (omRes.ok) {
-      const omJson: any = await omRes.json();
+      const omJson: any = await safeReadJsonFromResponse(omRes);
       const cur = omJson?.current;
       const daily = omJson?.daily;
       if (cur && typeof cur.temperature_2m === 'number') {
@@ -1828,30 +1984,17 @@ Return ONLY a JSON object (no markdown commentary) matching this exact structure
   "surat": { "crops": [...] }
 }`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: searchPrompt,
-        config: {
-          tools: [{ googleSearch: {} }]
-        }
-      });
-
-      const rawText = (response.text || '').trim();
-      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-      const parsedOverrides = jsonMatch ? JSON.parse(jsonMatch[0]) : null;
-
-      const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-      const sourceLinks = chunks
-        .map((c: any) => c?.web)
-        .filter((w: any) => w?.uri)
-        .slice(0, 4)
-        .map((w: any) => ({ title: String(w.title || w.uri), url: String(w.uri) }));
+      const { text: rawText, groundingSources: sourceLinks } = await callGeminiWithSearch(
+        searchPrompt,
+        'Search today APMC rates for Vyara, Buhari, and Surat. Return JSON only.'
+      );
+      const parsedOverrides = extractJsonFromText(rawText);
 
       const updatedYards = buildApmcYardsData(istTimeStr, parsedOverrides);
       apmcCache.apmcYards = updatedYards;
       apmcCache.apmcSource = 'gemini_google_search';
       apmcCache.apmcSourceLabel = 'Live APMC Search (Google Grounding)';
-      apmcCache.apmcSources = sourceLinks;
+      apmcCache.apmcSources = sourceLinks.slice(0, 4);
       apmcCache.expiresAt = Date.now() + 15 * 60 * 1000;
 
       return res.json({
@@ -1924,15 +2067,7 @@ Return JSON with keys:
 - hashtags: string[]`;
 
   const aiRaw = await callGemini(prompt, 'You are an expert Gujarati newsroom fact-checker and broadcast editor. Return valid JSON only.', true);
-
-  let parsed: any = null;
-  if (aiRaw) {
-    try {
-      parsed = JSON.parse(aiRaw);
-    } catch {
-      parsed = null;
-    }
-  }
+  const parsed: any = aiRaw ? extractJsonFromText(aiRaw) : null;
 
   const confidence = Math.min(99, Math.max(85, Number(parsed?.aiConfidenceScore) || 94));
   const fallbackScript = `નમસ્કાર દર્શક મિત્રો, હું માયા... વોઇસ ઓફ વાલોડ ન્યૂઝમાં આપનું સ્વાગત છે. આજે ${location} થી મહત્વના સ્થાનિક સમાચાર સામે આવ્યા છે: ${title}.\n\nગ્રાઉન્ડ રિપોર્ટ અને સ્થાનિક નાગરિક ${reporterName} દ્વારા મળેલી વિગતો મુજબ, ${details}\n\nઆ ઘટનાની સ્થાનિક સ્તરે ચર્ચા તેજ બની છે અને નાગરિકોમાં ભારે ઉત્સુકતા જોવા મળી રહી છે. સંબંધિત તંત્ર દ્વારા જરૂરી પગલાં લેવાઈ રહ્યા છે.\n\nવાલોડ અને તાપી જિલ્લાના દરેક તાજા અને સચોટ સમાચાર સૌથી પહેલા મેળવવા માટે અમારી ચેનલ @voiceofvalod ને સબ્સ્ક્રાઇબ કરો. આભાર.`;
@@ -1980,14 +2115,7 @@ Return JSON with:
 - factCheckVerdictEn: string (1 sentence in English)`;
 
   const aiRaw = await callGemini(prompt, 'You are an impartial fact-checking newsroom editor. Return valid JSON only.', true);
-  let parsed: any = null;
-  if (aiRaw) {
-    try {
-      parsed = JSON.parse(aiRaw);
-    } catch {
-      parsed = null;
-    }
-  }
+  const parsed: any = aiRaw ? extractJsonFromText(aiRaw) : null;
 
   const score = Math.min(99, Math.max(88, Number(parsed?.aiConfidenceScore) || 96));
   return res.json({
@@ -2042,14 +2170,7 @@ Return JSON with:
   - visualLabelGu: string (e.g. "પ્રતીકાત્મક દ્રશ્ય: વાલોડ બજાર")`;
 
   const aiRaw = await callGemini(prompt, 'You are a YouTube newsroom video producer. Return valid JSON only.', true);
-  let parsed: any = null;
-  if (aiRaw) {
-    try {
-      parsed = JSON.parse(aiRaw);
-    } catch {
-      parsed = null;
-    }
-  }
+  const parsed: any = aiRaw ? extractJsonFromText(aiRaw) : null;
 
   const defaultTheme =
     category.toLowerCase().includes('agri') || titleGujarati.includes('ખેડૂત') || titleGujarati.includes('ડાંગર') || titleGujarati.includes('શેરડી')
@@ -2154,7 +2275,7 @@ Produce:
    - visualPromptEn: cinematic English scene prompt describing visuals cleanly`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-2.5-flash',
       contents: prompt,
       config: {
         systemInstruction: 'Return strictly valid JSON following the requested schema. Keep Gujarati natural and newsroom-accurate.',
@@ -2184,7 +2305,7 @@ Produce:
       }
     });
 
-    const parsed = JSON.parse((response.text || '{}').trim());
+    const parsed = extractJsonFromText(response.text || '') || {};
     const slides = (Array.isArray(parsed.slides) ? parsed.slides : []).slice(0, 4).map((s: any, idx: number) => ({
       id: idx + 1,
       paragraphGu: s.paragraphGu || titleGujarati,
@@ -2240,8 +2361,8 @@ Produce:
       success: true,
       engine: 'gemini',
       modelsUsed: audioWavBase64
-        ? ['gemini-4-hydrogen', 'gemini-3.8-flash-lite-tts']
-        : ['gemini-4-hydrogen'],
+        ? ['gemini-2.5-flash', 'gemini-3.8-flash-lite-tts']
+        : ['gemini-2.5-flash'],
       youtubeTitle: parsed.youtubeTitle || `${titleGujarati} | Voice of Valod News`,
       youtubeDescriptionGu: parsed.youtubeDescriptionGu || '',
       hashtags: Array.isArray(parsed.hashtags) ? parsed.hashtags : ['#VoiceOfValod', '#ValodNews', '#Tapi', '#GujaratNews'],
@@ -2253,7 +2374,7 @@ Produce:
     });
   } catch (err: any) {
     console.error('Gemini studio video error:', err?.message || err);
-    return res.status(502).json({
+    return res.status(422).json({
       success: false,
       error: err?.message || 'Gemini API request failed',
       messageGu: 'Google Gemini વિડિયો સ્ટોરીબોર્ડ બનાવવામાં API ક્ષતિ આવી. કૃપા કરીને GEMINI_API_KEY ચકાસો.'
@@ -2312,7 +2433,7 @@ Return JSON with:
 - slides (array of 4 objects: paragraphGu, captionGu, visualTheme ["newsroom"|"agriculture"|"infrastructure"|"weather"|"community"], visualLabelGu)`;
 
         const refineRes = await ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
+          model: 'gemini-2.5-flash',
           contents: refinePrompt,
           config: {
             systemInstruction: 'Return strictly valid JSON preserving all factual details from the pasted script.',
@@ -2341,7 +2462,7 @@ Return JSON with:
           }
         });
 
-        const parsed = JSON.parse((refineRes.text || '{}').trim());
+        const parsed = extractJsonFromText(refineRes.text || '') || {};
         const slides = (Array.isArray(parsed.slides) ? parsed.slides : []).slice(0, 4).map((s: any, idx: number) => ({
           id: idx + 1,
           paragraphGu: s.paragraphGu || cleanText,
@@ -2393,7 +2514,7 @@ Return JSON with:
           engine: 'chatgpt',
           geminiKeyConfigured: true,
           geminiPowered: true,
-          modelsUsed: audioWavBase64 ? ['gemini-4-hydrogen', 'gemini-3.8-flash-lite-tts'] : ['gemini-4-hydrogen'],
+          modelsUsed: audioWavBase64 ? ['gemini-2.5-flash', 'gemini-3.8-flash-lite-tts'] : ['gemini-2.5-flash'],
           modeUsed: 'chatgpt_imported_script_gemini_enhanced',
           voiceoverScript: parsed.voiceoverScript || cleanText,
           slides,
@@ -2405,7 +2526,7 @@ Return JSON with:
           ttsNotice
         });
       } catch (err: any) {
-        return res.status(502).json({
+        return res.status(422).json({
           success: false,
           geminiKeyConfigured: true,
           error: err?.message || 'Gemini script compilation failed',
@@ -2461,7 +2582,7 @@ Return strictly valid JSON with:
 - slides (array of 4 objects with paragraphGu, captionGu, visualTheme ["newsroom"|"agriculture"|"infrastructure"|"weather"|"community"], visualLabelGu)`;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: 'gemini-2.5-flash',
         contents: geminiPrompt,
         config: {
           systemInstruction: 'Return strictly valid JSON following the requested schema.',
@@ -2490,7 +2611,7 @@ Return strictly valid JSON with:
         }
       });
 
-      const parsed = JSON.parse((response.text || '{}').trim());
+      const parsed = extractJsonFromText(response.text || '') || {};
 
       let audioWavBase64: string | null = null;
       let ttsNotice: string | null = null;
@@ -2545,8 +2666,8 @@ Return strictly valid JSON with:
         engine: 'chatgpt',
         geminiKeyConfigured: true,
         geminiPowered: true,
-        modelsUsed: audioWavBase64 ? ['gemini-4-hydrogen', 'gemini-3.8-flash-lite-tts'] : ['gemini-4-hydrogen'],
-        modeUsed: 'gemini_4_hydrogen',
+        modelsUsed: audioWavBase64 ? ['gemini-2.5-flash', 'gemini-3.8-flash-lite-tts'] : ['gemini-2.5-flash'],
+        modeUsed: 'gemini_2_5_flash',
         youtubeTitle: parsed.youtubeTitle || `${titleGujarati} | Voice of Valod News`,
         youtubeDescriptionGu: parsed.youtubeDescriptionGu || '',
         hashtags: Array.isArray(parsed.hashtags) ? parsed.hashtags : ['#VoiceOfValod', '#Valod', '#Tapi', '#GujaratNews'],
@@ -2557,7 +2678,7 @@ Return strictly valid JSON with:
         ttsNotice
       });
     } catch (err: any) {
-      return res.status(502).json({
+      return res.status(422).json({
         success: false,
         geminiKeyConfigured: true,
         error: err?.message || 'Google Gemini API request failed',
@@ -2566,7 +2687,7 @@ Return strictly valid JSON with:
     }
   }
 
-  // Path C: Free ChatGPT Prompt Composer (uses free-tier gemini-4-hydrogen when GEMINI_API_KEY is available, or clean base prompt)
+  // Path C: Free ChatGPT Prompt Composer (uses free-tier gemini-2.5-flash when GEMINI_API_KEY is available, or clean base prompt)
   let freePrompt = `Act as a Senior Gujarati News Anchor (Maya) for "Voice of Valod News".
 Write a 65-second engaging Gujarati news bulletin & 4-scene visual storyboard (${aspectRatio}) for:
 Headline: ${titleGujarati} (${titleEnglish})
@@ -2583,7 +2704,7 @@ Also give 1 cinematic video prompt I can generate as a background clip.`;
   if (hasGeminiKey) {
     try {
       const promptRes = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: 'gemini-2.5-flash',
         contents: `Create a concise, copy-ready prompt for chatgpt.com so a Gujarati news editor can generate a 4-part 65s video script (${aspectRatio}) about "${titleGujarati}" (${titleEnglish}) in ${location}. Return only the prompt text.`
       });
       if (promptRes.text && promptRes.text.trim().length > 30) {
@@ -2677,7 +2798,7 @@ Return JSON with key "scenes" (array of 4 objects), each containing:
 - negativePromptEn (clean negative prompt)`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-2.5-flash',
       contents: prompt,
       config: {
         systemInstruction: 'Return strictly valid JSON.',
@@ -2704,7 +2825,7 @@ Return JSON with key "scenes" (array of 4 objects), each containing:
       }
     });
 
-    const parsed = JSON.parse((response.text || '{}').trim());
+    const parsed = extractJsonFromText(response.text || '') || {};
     const scenes = Array.isArray(parsed.scenes) && parsed.scenes.length > 0 ? parsed.scenes : fallbackScenes;
 
     return res.json({
@@ -2974,7 +3095,7 @@ Return strictly valid JSON with:
 7. slides: array of 4 scenes, each with paragraphGu, captionGu (<= 7 words), visualTheme ("newsroom"|"agriculture"|"infrastructure"|"weather"|"community"), visualLabelGu.`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-2.5-flash',
       contents: prompt,
       config: {
         systemInstruction: 'Return strictly valid JSON following the requested schema.',
@@ -3014,7 +3135,7 @@ Return strictly valid JSON with:
       }
     });
 
-    const parsed = JSON.parse((response.text || '{}').trim());
+    const parsed = extractJsonFromText(response.text || '') || {};
     const slides = (Array.isArray(parsed.slides) ? parsed.slides : []).slice(0, 4).map((s: any, idx: number) => ({
       id: idx + 1,
       paragraphGu: s.paragraphGu || String(topicOrKeyword),
@@ -3067,7 +3188,7 @@ Return strictly valid JSON with:
       success: true,
       geminiPowered: true,
       templateMode: false,
-      modelsUsed: audioWavBase64 ? ['gemini-4-hydrogen', 'gemini-3.8-flash-lite-tts'] : ['gemini-4-hydrogen'],
+      modelsUsed: audioWavBase64 ? ['gemini-2.5-flash', 'gemini-3.8-flash-lite-tts'] : ['gemini-2.5-flash'],
       topicOrKeyword,
       aspectRatio,
       durationSeconds: targetDuration,
@@ -3090,7 +3211,7 @@ Return strictly valid JSON with:
     });
   } catch (err: any) {
     console.error('Money Printer Turbo error:', err?.message || err);
-    return res.status(502).json({
+    return res.status(422).json({
       success: false,
       error: err?.message || 'Money Printer Turbo Gemini API error',
       messageGu: 'Money Printer Turbo ચલાવવામાં Gemini API ક્ષતિ આવી: ' + (err?.message || 'Error')
@@ -3342,10 +3463,10 @@ app.get('/api/export/n8n', (req, res) => {
         position: [240, 300]
       },
       {
-        parameters: { url: 'https://news.google.com/rss/search?q=Gujarat+Breaking&hl=gu&gl=IN&ceid=IN:gu' },
+        parameters: { model: 'gemini-2.5-flash', tool: 'googleSearch' },
         id: 'node-agent-1',
-        name: 'Agent 1: Trend Finder',
-        type: 'n8n-nodes-base.httpRequest',
+        name: 'Agent 1: Trend Finder (Gemini Search)',
+        type: 'n8n-nodes-base.openAi',
         position: [460, 300]
       },
       {
@@ -3558,8 +3679,28 @@ print("CrewAI 11-Agent Newsroom Initialized Successfully!")
   return res.send(pythonScript);
 });
 
+// Ensure unmatched /api/* routes & errors ALWAYS return JSON (never fall through to HTML index.html)
+app.use('/api', (req, res) => {
+  return res.status(404).json({
+    success: false,
+    error: `API route not found: ${req.method} ${req.originalUrl}`,
+  });
+});
+
+app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (req.path.startsWith('/api')) {
+    return res.status(err?.status || 500).json({
+      success: false,
+      error: err?.message || 'Internal server error',
+    });
+  }
+  return next(err);
+});
+
 // Mount Vite or serve static assets
 async function start() {
+  const httpServer = http.createServer(app);
+
   if (process.env.NODE_ENV === 'production') {
     app.use(express.static(path.join(__dirname, 'dist')));
     app.get('*', (req, res) => {
@@ -3567,13 +3708,35 @@ async function start() {
     });
   } else {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+        allowedHosts: true,
+      },
       appType: 'spa',
     });
+
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest('/@vite/client');
+        if (!result) return next();
+        const patched = result.code.replace(
+          /const transport = normalizeModuleRunnerTransport\(\(\(\) => \{[\s\S]*?\}\)\(\)\);/,
+          'const transport = normalizeModuleRunnerTransport({ async connect() {}, async disconnect() {}, send() {} });'
+        );
+        res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        return res.send(patched);
+      } catch {
+        return next();
+      }
+    });
+
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`[AI Samachar Studio] Server running on http://0.0.0.0:${PORT}`);
   });
 }

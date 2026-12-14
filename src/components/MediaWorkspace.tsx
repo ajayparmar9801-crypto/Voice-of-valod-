@@ -36,6 +36,7 @@ import {
   FileVideo
 } from 'lucide-react';
 import { Language, NewsFeedItem, PipelineState } from '../types';
+import { safeParseJson } from '../services/safeJson';
 
 declare global {
   interface Window {
@@ -287,7 +288,8 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
           hasCustomPhoto: Boolean(selectedApprovedItem?.photoDataUrl)
         })
       });
-      const data = await res.json();
+      const parsed = await safeParseJson(res);
+      const data = parsed.data;
       if (data?.success && Array.isArray(data.slides) && data.slides.length > 0) {
         setSlides(data.slides);
         if (data.youtubeTitle) setYoutubeTitle(data.youtubeTitle);
@@ -1172,7 +1174,8 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
         height
       })
     });
-    const muxData = await muxRes.json();
+    const muxParsed = await safeParseJson(muxRes);
+    const muxData = muxParsed.data;
     if (!muxRes.ok || !muxData?.success || !muxData.downloadUrl) {
       throw new Error(muxData?.messageGu || muxData?.error || 'Failed to compile MP4');
     }
@@ -1222,7 +1225,8 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
           generateAudio: true
         })
       });
-      const data = await res.json();
+      const parsed = await safeParseJson(res);
+      const data = parsed.data;
       if (!res.ok || !data?.success) {
         throw new Error(data?.messageGu || data?.error || 'Gemini generation failed');
       }
@@ -1283,7 +1287,8 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
           customScriptFromChatGPT: mode === 'compile_pasted' ? chatGptPastedScript : ''
         })
       });
-      const data = await res.json();
+      const parsed = await safeParseJson(res);
+      const data = parsed.data;
       if (!res.ok || !data?.success) {
         throw new Error(data?.messageGu || data?.error || 'Studio generation request failed');
       }
@@ -1348,7 +1353,8 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
           aspectRatio: aspectRatio === '9:16' ? '9:16' : '16:9'
         })
       });
-      const data = await res.json();
+      const parsed = await safeParseJson(res);
+      const data = parsed.data;
       if (!res.ok || !data?.success) {
         throw new Error(data?.error || 'Could not generate OpenArt prompts');
       }
