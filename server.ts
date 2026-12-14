@@ -72,7 +72,7 @@ async function callGemini(prompt: string, systemInstruction?: string, isJson: bo
     if (isJson) config.responseMimeType = 'application/json';
 
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       contents: prompt,
       config,
     });
@@ -102,7 +102,7 @@ async function callGeminiWithSearch(prompt: string, systemInstruction?: string):
   let response: any;
   try {
     response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       contents: prompt,
       config: baseConfig,
     });
@@ -113,7 +113,7 @@ async function callGeminiWithSearch(prompt: string, systemInstruction?: string):
       const retryConfig: any = { tools: [{ googleSearch: {} }] };
       if (systemInstruction) retryConfig.systemInstruction = systemInstruction;
       response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         contents: prompt,
         config: retryConfig,
       });
@@ -327,7 +327,7 @@ const DYNAMIC_TREND_POOLS: Record<string, any[]> = {
   ]
 };
 
-// 1. API: Fetch / Discover Trends (Agent 1) exclusively via Gemini 2.5 Flash + googleSearch tool
+// 1. API: Fetch / Discover Trends (Agent 1) exclusively via Gemini 3.5 Flash Lite + googleSearch tool
 app.post('/api/trends/discover', async (req, res) => {
   const { category = 'all', region = 'Tapi, Vyara, Valod, Gujarat, India', refreshSeed } = req.body;
   const prompt = `Search Google right now for today's latest breaking news in Tapi district, Vyara, Valod, Surat, and Gujarat (${region}), category focus: ${category}.
@@ -428,7 +428,7 @@ Return ONLY a JSON object with:
         };
         result = {
           agentId: 'agent-1',
-          agentName: 'Trend Finder (Gemini 2.5 Flash + Google Search)',
+          agentName: 'Trend Finder (Gemini 3.5 Flash Lite + Google Search)',
           status: 'completed',
           output: {
             ...parsed1,
@@ -459,7 +459,7 @@ Return ONLY JSON:
         const parsed2 = extractJsonFromText(text) || {};
         result = {
           agentId: 'agent-2',
-          agentName: 'Link Scraper (Gemini 2.5 Flash + Google Search)',
+          agentName: 'Link Scraper (Gemini 3.5 Flash Lite + Google Search)',
           status: 'completed',
           output: {
             linksCount: groundingSources.length,
@@ -504,7 +504,7 @@ Return ONLY JSON:
         }
         result = {
           agentId: 'agent-3',
-          agentName: 'Data Processor (Gemini 2.5 Flash)',
+          agentName: 'Data Processor (Gemini 3.5 Flash Lite)',
           status: 'completed',
           output: {
             ...parsed3,
@@ -709,7 +709,7 @@ Return ONLY JSON with:
         }
         result = {
           agentId: 'agent-8',
-          agentName: 'Fact-Checker & Policy Guard (Gemini 2.5 Flash + Google Search)',
+          agentName: 'Fact-Checker & Policy Guard (Gemini 3.5 Flash Lite + Google Search)',
           status: 'completed',
           output: {
             ...parsed8,
@@ -2275,7 +2275,7 @@ Produce:
    - visualPromptEn: cinematic English scene prompt describing visuals cleanly`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       contents: prompt,
       config: {
         systemInstruction: 'Return strictly valid JSON following the requested schema. Keep Gujarati natural and newsroom-accurate.',
@@ -2361,8 +2361,8 @@ Produce:
       success: true,
       engine: 'gemini',
       modelsUsed: audioWavBase64
-        ? ['gemini-2.5-flash', 'gemini-3.8-flash-lite-tts']
-        : ['gemini-2.5-flash'],
+        ? ['gemini-3.5-flash-lite', 'gemini-3.8-flash-lite-tts']
+        : ['gemini-3.5-flash-lite'],
       youtubeTitle: parsed.youtubeTitle || `${titleGujarati} | Voice of Valod News`,
       youtubeDescriptionGu: parsed.youtubeDescriptionGu || '',
       hashtags: Array.isArray(parsed.hashtags) ? parsed.hashtags : ['#VoiceOfValod', '#ValodNews', '#Tapi', '#GujaratNews'],
@@ -2433,7 +2433,7 @@ Return JSON with:
 - slides (array of 4 objects: paragraphGu, captionGu, visualTheme ["newsroom"|"agriculture"|"infrastructure"|"weather"|"community"], visualLabelGu)`;
 
         const refineRes = await ai.models.generateContent({
-          model: 'gemini-2.5-flash',
+          model: 'gemini-3.5-flash-lite',
           contents: refinePrompt,
           config: {
             systemInstruction: 'Return strictly valid JSON preserving all factual details from the pasted script.',
@@ -2514,7 +2514,7 @@ Return JSON with:
           engine: 'chatgpt',
           geminiKeyConfigured: true,
           geminiPowered: true,
-          modelsUsed: audioWavBase64 ? ['gemini-2.5-flash', 'gemini-3.8-flash-lite-tts'] : ['gemini-2.5-flash'],
+          modelsUsed: audioWavBase64 ? ['gemini-3.5-flash-lite', 'gemini-3.8-flash-lite-tts'] : ['gemini-3.5-flash-lite'],
           modeUsed: 'chatgpt_imported_script_gemini_enhanced',
           voiceoverScript: parsed.voiceoverScript || cleanText,
           slides,
@@ -2582,7 +2582,7 @@ Return strictly valid JSON with:
 - slides (array of 4 objects with paragraphGu, captionGu, visualTheme ["newsroom"|"agriculture"|"infrastructure"|"weather"|"community"], visualLabelGu)`;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         contents: geminiPrompt,
         config: {
           systemInstruction: 'Return strictly valid JSON following the requested schema.',
@@ -2666,7 +2666,7 @@ Return strictly valid JSON with:
         engine: 'chatgpt',
         geminiKeyConfigured: true,
         geminiPowered: true,
-        modelsUsed: audioWavBase64 ? ['gemini-2.5-flash', 'gemini-3.8-flash-lite-tts'] : ['gemini-2.5-flash'],
+        modelsUsed: audioWavBase64 ? ['gemini-3.5-flash-lite', 'gemini-3.8-flash-lite-tts'] : ['gemini-3.5-flash-lite'],
         modeUsed: 'gemini_2_5_flash',
         youtubeTitle: parsed.youtubeTitle || `${titleGujarati} | Voice of Valod News`,
         youtubeDescriptionGu: parsed.youtubeDescriptionGu || '',
@@ -2687,7 +2687,7 @@ Return strictly valid JSON with:
     }
   }
 
-  // Path C: Free ChatGPT Prompt Composer (uses free-tier gemini-2.5-flash when GEMINI_API_KEY is available, or clean base prompt)
+  // Path C: Free ChatGPT Prompt Composer (uses free-tier gemini-3.5-flash-lite when GEMINI_API_KEY is available, or clean base prompt)
   let freePrompt = `Act as a Senior Gujarati News Anchor (Maya) for "Voice of Valod News".
 Write a 65-second engaging Gujarati news bulletin & 4-scene visual storyboard (${aspectRatio}) for:
 Headline: ${titleGujarati} (${titleEnglish})
@@ -2704,7 +2704,7 @@ Also give 1 cinematic video prompt I can generate as a background clip.`;
   if (hasGeminiKey) {
     try {
       const promptRes = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         contents: `Create a concise, copy-ready prompt for chatgpt.com so a Gujarati news editor can generate a 4-part 65s video script (${aspectRatio}) about "${titleGujarati}" (${titleEnglish}) in ${location}. Return only the prompt text.`
       });
       if (promptRes.text && promptRes.text.trim().length > 30) {
@@ -2798,7 +2798,7 @@ Return JSON with key "scenes" (array of 4 objects), each containing:
 - negativePromptEn (clean negative prompt)`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       contents: prompt,
       config: {
         systemInstruction: 'Return strictly valid JSON.',
@@ -3095,7 +3095,7 @@ Return strictly valid JSON with:
 7. slides: array of 4 scenes, each with paragraphGu, captionGu (<= 7 words), visualTheme ("newsroom"|"agriculture"|"infrastructure"|"weather"|"community"), visualLabelGu.`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       contents: prompt,
       config: {
         systemInstruction: 'Return strictly valid JSON following the requested schema.',
@@ -3188,7 +3188,7 @@ Return strictly valid JSON with:
       success: true,
       geminiPowered: true,
       templateMode: false,
-      modelsUsed: audioWavBase64 ? ['gemini-2.5-flash', 'gemini-3.8-flash-lite-tts'] : ['gemini-2.5-flash'],
+      modelsUsed: audioWavBase64 ? ['gemini-3.5-flash-lite', 'gemini-3.8-flash-lite-tts'] : ['gemini-3.5-flash-lite'],
       topicOrKeyword,
       aspectRatio,
       durationSeconds: targetDuration,
@@ -3463,7 +3463,7 @@ app.get('/api/export/n8n', (req, res) => {
         position: [240, 300]
       },
       {
-        parameters: { model: 'gemini-2.5-flash', tool: 'googleSearch' },
+        parameters: { model: 'gemini-3.5-flash-lite', tool: 'googleSearch' },
         id: 'node-agent-1',
         name: 'Agent 1: Trend Finder (Gemini Search)',
         type: 'n8n-nodes-base.openAi',

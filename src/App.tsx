@@ -424,7 +424,7 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [activeTab]);
 
-  // Refresh dynamic trends on user demand (Gemini 2.5 Flash + Google Search only)
+  // Refresh dynamic trends on user demand (Gemini 3.5 Flash Lite + Google Search only)
   const handleRefreshTrends = async (category: string = 'all') => {
     setIsRefreshingTrends(true);
     addLog(`Agent 1: Fetching fresh breaking news trends for category "${category}"...`, 'info');
@@ -805,7 +805,7 @@ export default function App() {
           addLog(`ℹ️ ${errMsg}`, 'warn');
           setPipelineErrorBanner(
             data?.missingGeminiKey
-              ? '⚠️ GEMINI_API_KEY Settings > Secrets માં ઉમેરેલી નથી! Gemini 2.5 Flash + Google Search Grounding માટે API Key ઉમેરો.'
+              ? '⚠️ GEMINI_API_KEY Settings > Secrets માં ઉમેરેલી નથી! Gemini 3.5 Flash Lite + Google Search Grounding માટે API Key ઉમેરો.'
               : null
           );
           setPipelineState((prev) => ({ ...prev, isRunning: false }));
