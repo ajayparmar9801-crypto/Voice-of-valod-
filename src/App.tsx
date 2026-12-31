@@ -441,6 +441,7 @@ export default function App() {
       const parsed = await safeParseJson(res);
       const data = parsed.data;
       if (data?.success && data.trends?.length > 0) {
+        setPipelineErrorBanner(null);
         setTopics(data.trends);
         setPipelineState(prev => ({
           ...prev,
@@ -454,8 +455,10 @@ export default function App() {
             ...prev.logs
           ]
         }));
-      } else if (data?.missingGeminiKey) {
-        addLog(`ℹ️ ${data.messageGu || data.error}`, 'warn');
+      } else if (data?.missingGeminiKey || data?.quotaExceeded || data?.invalidKey) {
+        const notice = data.messageGu || data.error;
+        setPipelineErrorBanner(notice);
+        addLog(`ℹ️ ${notice}`, 'warn');
       } else if (data?.error) {
         addLog(`ℹ️ ${data.error}`, 'warn');
       }
@@ -578,7 +581,10 @@ export default function App() {
         setAgents(prev =>
           prev.map(a => (a.id === agentId ? { ...a, status: 'idle' } : a))
         );
-        const msg = data?.error || (parsed.isHtml ? 'Server returned non-JSON response.' : 'API Error');
+        const msg = data?.messageGu || data?.error || (parsed.isHtml ? 'Server returned non-JSON response.' : 'API Error');
+        if (data?.missingGeminiKey || data?.quotaExceeded || data?.invalidKey) {
+          setPipelineErrorBanner(msg);
+        }
         addLog(`ℹ️ Agent ${agentId}: ${msg}`, 'warn');
         recordAuditLog(agentId, startIso, endIso, durationMs, 'failed', null, msg);
       }
@@ -610,6 +616,7 @@ export default function App() {
       const parsed = await safeParseJson(res);
       const data = parsed.data;
       if (data?.success && Array.isArray(data.trends) && data.trends.length > 0) {
+        setPipelineErrorBanner(null);
         const topTrend: TrendTopic = data.trends[0];
         setTopics(data.trends);
         setPipelineState((prev) => ({
@@ -622,7 +629,11 @@ export default function App() {
         }
         return topTrend;
       }
-      if (data?.error) {
+      if (data?.missingGeminiKey || data?.quotaExceeded || data?.invalidKey) {
+        const notice = data.messageGu || data.error;
+        setPipelineErrorBanner(notice);
+        addLog(`ℹ️ ${notice}`, 'warn');
+      } else if (data?.error) {
         addLog(`ℹ️ ${data.error}`, 'warn');
       }
       return null;
@@ -796,6 +807,7 @@ export default function App() {
 
         if (!parsed.ok || !data?.success) {
           const errMsg =
+            data?.messageGu ||
             data?.error ||
             (parsed.isHtml
               ? 'સર્વર રિસ્ટાર્ટ થઈ રહ્યું છે અથવા બિન-JSON જવાબ મળ્યો. થોડી સેકન્ડ પછી ફરી પ્રયાસ કરો.'
@@ -803,11 +815,7 @@ export default function App() {
           setAgents((prev) => prev.map((a) => (a.id === agentId ? { ...a, status: 'idle' } : a)));
           recordAuditLog(agentId, startIso, endIso, durationMs, 'failed', null, errMsg);
           addLog(`ℹ️ ${errMsg}`, 'warn');
-          setPipelineErrorBanner(
-            data?.missingGeminiKey
-              ? '⚠️ GEMINI_API_KEY Settings > Secrets માં ઉમેરેલી નથી! Gemini 3.5 Flash Lite + Google Search Grounding માટે API Key ઉમેરો.'
-              : null
-          );
+          setPipelineErrorBanner(errMsg);
           setPipelineState((prev) => ({ ...prev, isRunning: false }));
           return;
         }

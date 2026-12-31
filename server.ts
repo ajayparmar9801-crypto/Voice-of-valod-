@@ -83,6 +83,68 @@ async function callGemini(prompt: string, systemInstruction?: string, isJson: bo
   }
 }
 
+function classifyGeminiError(err: any): {
+  upstreamStatus: number;
+  quotaExceeded: boolean;
+  invalidKey: boolean;
+  error: string;
+  messageGu: string;
+} {
+  const rawMsg = String(err?.message || err || 'Gemini API request failed');
+  const lower = rawMsg.toLowerCase();
+
+  if (
+    err?.status === 429 ||
+    lower.includes('429') ||
+    lower.includes('resource_exhausted') ||
+    lower.includes('exceeded your current quota')
+  ) {
+    return {
+      upstreamStatus: 429,
+      quotaExceeded: true,
+      invalidKey: false,
+      error:
+        'Gemini Google Search Grounding quota exceeded (429 RESOURCE_EXHAUSTED). Please select a billing-enabled API key in Settings > Secrets or retry later.',
+      messageGu:
+        '⚠️ Gemini Google Search Grounding નો ફ્રી ક્વોટા (429 RESOURCE_EXHAUSTED) પૂર્ણ થયો છે. વધુ ક્વોટા માટે Settings > Secrets માં billing-enabled API Key પસંદ કરો અથવા થોડા સમય પછી ફરી પ્રયાસ કરો.',
+    };
+  }
+
+  if (
+    err?.status === 403 ||
+    err?.status === 400 ||
+    lower.includes('permission_denied') ||
+    lower.includes('api_key_invalid') ||
+    lower.includes('api key not valid')
+  ) {
+    return {
+      upstreamStatus: 403,
+      quotaExceeded: false,
+      invalidKey: true,
+      error: 'Gemini API key is invalid or lacks permission. Please verify GEMINI_API_KEY in Settings > Secrets.',
+      messageGu: '⚠️ Settings > Secrets માં GEMINI_API_KEY અમાન્ય છે અથવા પરવાનગી નથી. કૃપા કરીને Key ચકાસો.',
+    };
+  }
+
+  if (err?.status === 503 || lower.includes('503') || lower.includes('unavailable')) {
+    return {
+      upstreamStatus: 503,
+      quotaExceeded: false,
+      invalidKey: false,
+      error: 'Gemini model is temporarily busy (503 UNAVAILABLE). Please retry in a few seconds.',
+      messageGu: '⚠️ Gemini મોડેલ પર અત્યારે વધુ ટ્રાફિક છે. થોડી સેકન્ડ પછી ફરી પ્રયાસ કરો.',
+    };
+  }
+
+  return {
+    upstreamStatus: Number(err?.status) || 422,
+    quotaExceeded: false,
+    invalidKey: false,
+    error: rawMsg.length > 260 ? `${rawMsg.slice(0, 260)}...` : rawMsg,
+    messageGu: '⚠️ Gemini API વિનંતી પૂર્ણ થઈ શકી નથી. કૃપા કરીને ફરી પ્રયાસ કરો.',
+  };
+}
+
 async function callGeminiWithSearch(prompt: string, systemInstruction?: string): Promise<{
   text: string;
   groundingSources: { title: string; url: string }[];
@@ -99,24 +161,26 @@ async function callGeminiWithSearch(prompt: string, systemInstruction?: string):
     baseConfig.systemInstruction = systemInstruction;
   }
 
-  let response: any;
-  try {
-    response = await ai.models.generateContent({
+  const invoke = async (cfg: any) =>
+    ai.models.generateContent({
       model: 'gemini-3.5-flash-lite',
       contents: prompt,
-      config: baseConfig,
+      config: cfg,
     });
+
+  let response: any;
+  try {
+    response = await invoke(baseConfig);
   } catch (err: any) {
     const msg = String(err?.message || '');
     // Some Gemini endpoints disallow responseMimeType alongside googleSearch; retry cleanly with googleSearch + JSON prompt
     if (/response_mime_type|mime_type|Controlled generation/i.test(msg)) {
       const retryConfig: any = { tools: [{ googleSearch: {} }] };
       if (systemInstruction) retryConfig.systemInstruction = systemInstruction;
-      response = await ai.models.generateContent({
-        model: 'gemini-3.5-flash-lite',
-        contents: prompt,
-        config: retryConfig,
-      });
+      response = await invoke(retryConfig);
+    } else if (/503|UNAVAILABLE|DEADLINE_EXCEEDED/i.test(msg)) {
+      await new Promise((r) => setTimeout(r, 700));
+      response = await invoke(baseConfig);
     } else {
       throw err;
     }
@@ -381,10 +445,11 @@ Return ONLY a JSON array of 4 real, fresh breaking news items (no markdown comme
       trends: [],
     });
   } catch (err: any) {
-    console.error('Trends Gemini Search error:', err?.message || err);
+    const classified = classifyGeminiError(err);
+    console.warn(`[Trends] Gemini Search notice (${classified.upstreamStatus}):`, classified.error);
     return res.status(422).json({
       success: false,
-      error: err?.message || 'Gemini Search Grounding failed.',
+      ...classified,
       trends: [],
     });
   }
@@ -1073,8 +1138,9 @@ Return JSON with:
 
     return res.json({ success: true, result });
   } catch (err: any) {
-    console.error('Agent execution error:', err);
-    return res.status(500).json({ success: false, error: err?.message || 'Agent error' });
+    const classified = classifyGeminiError(err);
+    console.warn(`[Pipeline] Agent notice (${classified.upstreamStatus}):`, classified.error);
+    return res.status(422).json({ success: false, ...classified });
   }
 });
 
@@ -2373,11 +2439,11 @@ Produce:
       ttsNotice
     });
   } catch (err: any) {
-    console.error('Gemini studio video error:', err?.message || err);
+    const classified = classifyGeminiError(err);
+    console.warn(`[Studio Gemini] notice (${classified.upstreamStatus}):`, classified.error);
     return res.status(422).json({
       success: false,
-      error: err?.message || 'Gemini API request failed',
-      messageGu: 'Google Gemini વિડિયો સ્ટોરીબોર્ડ બનાવવામાં API ક્ષતિ આવી. કૃપા કરીને GEMINI_API_KEY ચકાસો.'
+      ...classified,
     });
   }
 });
@@ -3210,11 +3276,11 @@ Return strictly valid JSON with:
       ttsNotice
     });
   } catch (err: any) {
-    console.error('Money Printer Turbo error:', err?.message || err);
+    const classified = classifyGeminiError(err);
+    console.warn(`[MoneyPrinterTurbo] notice (${classified.upstreamStatus}):`, classified.error);
     return res.status(422).json({
       success: false,
-      error: err?.message || 'Money Printer Turbo Gemini API error',
-      messageGu: 'Money Printer Turbo ચલાવવામાં Gemini API ક્ષતિ આવી: ' + (err?.message || 'Error')
+      ...classified,
     });
   }
 });
